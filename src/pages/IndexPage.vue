@@ -102,11 +102,12 @@
       loading-label="Cargando datos..."
       :grid="$q.screen.lt.md"
       card-container-class="justify-center"
+      v-model:pagination="pagination"
       flat
       bordered
     >
       <template v-slot:top>
-        <div class="text-h6">Lista de Productos</div>
+        <div class="text-h6" ref="pageTitleRef">Lista de Productos</div>
         <div class="row q-col-gutter-xs">
           <div class="col-6 col-md-auto">
             <q-chip
@@ -398,6 +399,13 @@
         </q-card-section>
         <q-card-section class="q-pt-none">
           <DatePicker v-model="saleDate" label="Fecha de Venta" />
+          <q-input
+            v-model="customerName"
+            label="Nombre del Cliente (Opcional)"
+            outlined
+            dense
+            class="q-mt-sm"
+          />
         </q-card-section>
         <q-card-actions align="right">
           <q-btn flat label="Cancelar" v-close-popup />
@@ -416,7 +424,7 @@ import ProductForm from 'src/components/ProductForm.vue';
 import DatePicker from 'src/components/DatePicker.vue';
 import { showSuccessNotification, showErrorNotification } from 'src/utils/notifications';
 import { db } from 'src/utils/db';
-import type { Product, Transaction } from 'src/types/models';
+import type { Product, Transaction, Sale, SaleItem } from 'src/types/models';
 // import { Filesystem, Directory } from '@capacitor/filesystem';
 // import { Capacitor } from '@capacitor/core';
 import { exportToExcel as exportUtil } from 'src/utils/excelExporter';
@@ -438,6 +446,14 @@ interface ProductWithUI extends Product {
 const products = ref<ProductWithUI[]>([]);
 const isLoading = ref<boolean>(true);
 const searchTerm = ref<string>('');
+const pagination = ref({
+  sortBy: 'desc',
+  descending: false,
+  page: 1,
+  rowsPerPage: 10,
+});
+const pageTitleRef = ref<HTMLElement | null>(null);
+
 const fileInput = ref<HTMLInputElement | null>(null);
 const isFormDialogVisible = ref(false);
 const productToEdit = ref<Product | null>(null);
@@ -447,6 +463,7 @@ const isConfirmResetDialogVisible = ref(false);
 const isConfirmSaveSaleDialogVisible = ref(false);
 const productToDeleteId = ref<number | null>(null);
 const saleDate = ref<number>(Date.now());
+const customerName = ref<string>('');
 const fabOpen = ref(false);
 const fabPos = ref<[number, number]>([18, 18]);
 const searchInputRef = ref<QInput | null>(null);
@@ -460,6 +477,15 @@ function onNumericInput(evt: KeyboardEvent) {
     evt.preventDefault();
   }
 }
+
+watch(
+  () => pagination.value.page,
+  () => {
+    if (pageTitleRef.value) {
+      pageTitleRef.value.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  },
+);
 
 // --- DATABASE & CORE LOGIC ---
 async function loadProductsFromDB(): Promise<void> {
@@ -699,6 +725,7 @@ function handleFabClick() {
 
 function openSaveSaleDialog() {
   saleDate.value = Date.now();
+  customerName.value = '';
   isConfirmSaveSaleDialogVisible.value = true;
 }
 async function confirmSaveSale() {
@@ -709,6 +736,7 @@ async function confirmSaveSale() {
     return;
   }
 
+  // 1. Prepare transactions (legacy/stats compatibility)
   const newTransactions: Transaction[] = productsToRecord.map((p) => ({
     type: 'sale',
     date: saleDate.value,
@@ -722,12 +750,39 @@ async function confirmSaveSale() {
     isCustom: !!p.isCustom,
   }));
 
+  // 2. Prepare Sale (new grouped history)
+  const saleItems: SaleItem[] = productsToRecord.map((p) => ({
+    productId: p.id!,
+    nombre: p.nombre,
+    quantity: p.cantidadVendida!,
+    unitPrice: p.precioVentaUnitario,
+    unitCost: p.costoUnitario,
+    total: p.precioVentaUnitario * p.cantidadVendida!,
+    profit: (p.precioVentaUnitario - p.costoUnitario) * p.cantidadVendida!,
+    isCustom: !!p.isCustom,
+  }));
+
+  const totalSaleAmount = saleItems.reduce((acc, item) => acc + item.total, 0);
+  const totalSaleProfit = saleItems.reduce((acc, item) => acc + item.profit, 0);
+
+  const newSale: Sale = {
+    date: saleDate.value,
+    customerName: customerName.value.trim() || 'Desconocido',
+    total: totalSaleAmount,
+    totalProfit: totalSaleProfit,
+    items: saleItems,
+  };
+
   try {
+    // Transactional block? Dexie doesn't have cross-table transactions in basic usage easily,
+    // but we can just await both.
     await db.transactions.bulkAdd(newTransactions);
+    await db.sales.add(newSale);
+
     await confirmResetAllSales();
-    showSuccessNotification('Ventas guardadas con éxito en el historial.');
+    showSuccessNotification('Venta guardada con éxito.');
   } catch {
-    showErrorNotification('Error al guardar las ventas.');
+    showErrorNotification('Error al guardar la venta.');
   } finally {
     isConfirmSaveSaleDialogVisible.value = false;
   }

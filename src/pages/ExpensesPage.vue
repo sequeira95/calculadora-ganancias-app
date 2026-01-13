@@ -99,12 +99,13 @@
       loading-label="Cargando datos..."
       :grid="$q.screen.lt.md"
       card-container-class="justify-center"
+      v-model:pagination="pagination"
       flat
       bordered
     >
       <template v-slot:top>
         <div class="col-12 row justify-between items-center">
-          <div class="text-h6">Lista de Gastos</div>
+          <div class="text-h6" ref="pageTitleRef">Lista de Gastos</div>
           <q-chip size="lg" icon="receipt_long" color="negative" text-color="white">
             <span class="text-weight-light q-mr-xs">Gasto Total:</span>
             <span class="text-weight-bold">{{ formatCurrency(totalExpenses) }}</span>
@@ -357,7 +358,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, computed } from 'vue';
+import { ref, onMounted, computed, watch } from 'vue';
 import { read, utils } from 'xlsx';
 import { useQuasar, type QTableProps, type QInput } from 'quasar';
 import ExpenseForm from 'src/components/ExpenseForm.vue';
@@ -406,6 +407,14 @@ function debounce<T extends AnyFunction>(func: T, delay: number): DebouncedFunct
 const expenses = ref<ExpenseWithUI[]>([]);
 const isLoading = ref(true);
 const searchTerm = ref('');
+const pagination = ref({
+  sortBy: 'desc',
+  descending: false,
+  page: 1,
+  rowsPerPage: 10,
+});
+const pageTitleRef = ref<HTMLElement | null>(null);
+
 const fileInput = ref<HTMLInputElement | null>(null);
 const isFormDialogVisible = ref(false);
 const expenseToEdit = ref<Expense | null>(null);
@@ -436,6 +445,15 @@ async function loadExpensesFromDB() {
   }
 }
 onMounted(loadExpensesFromDB);
+
+watch(
+  () => pagination.value.page,
+  () => {
+    if (pageTitleRef.value) {
+      pageTitleRef.value.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  },
+);
 
 const updateQuantityInDB = debounce(async (expenseId: number, numericValue: number) => {
   try {

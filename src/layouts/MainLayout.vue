@@ -50,7 +50,8 @@
       <q-tabs inline-label class="bg-primary text-white gt-sm">
         <q-route-tab to="/" icon="inventory" label="Inventario" />
         <q-route-tab to="/expenses" icon="receipt_long" label="Gastos" />
-        <q-route-tab to="/history" icon="history" label="Historial" />
+        <q-route-tab to="/history" icon="history" label="Transacciones" />
+        <q-route-tab to="/sales-history" icon="receipt" label="Ventas (Facturas)" />
       </q-tabs>
     </q-header>
 
@@ -76,7 +77,14 @@
           <q-item-section avatar>
             <q-icon name="history" />
           </q-item-section>
-          <q-item-section> Historial </q-item-section>
+          <q-item-section> Transacciones </q-item-section>
+        </q-item>
+
+        <q-item clickable v-ripple to="/sales-history" exact>
+          <q-item-section avatar>
+            <q-icon name="receipt" />
+          </q-item-section>
+          <q-item-section> Ventas (Facturas) </q-item-section>
         </q-item>
       </q-list>
     </q-drawer>

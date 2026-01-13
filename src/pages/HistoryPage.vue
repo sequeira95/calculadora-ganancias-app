@@ -2,7 +2,7 @@
   <q-page class="q-pa-md">
     <q-card flat>
       <q-card-section class="row items-center justify-between">
-        <div class="text-h6">Historial de Transacciones</div>
+        <div class="text-h6" ref="pageTitleRef">Historial de Transacciones</div>
         <div class="q-gutter-sm">
           <q-btn color="primary" icon="upload_file" label="Importar" @click="triggerFileInput">
             <q-tooltip>Cargar historial desde Excel</q-tooltip>
@@ -72,6 +72,7 @@
         no-data-label="No se encontraron transacciones."
         :grid="$q.screen.lt.md"
         card-container-class="justify-center"
+        v-model:pagination="pagination"
       >
         <template v-slot:top-right>
           <div class="q-gutter-sm row items-center">
@@ -294,7 +295,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, computed } from 'vue';
+import { ref, onMounted, computed, watch } from 'vue';
 import { read, utils } from 'xlsx';
 // CAMBIO 3: Importar useQuasar
 import { useQuasar, date as qDate, type QTableProps, type QInput } from 'quasar';
@@ -324,6 +325,13 @@ const typeOptions = [
   { label: 'Ventas', value: 'sale' },
   { label: 'Gastos', value: 'expense' },
 ];
+const pagination = ref({
+  sortBy: 'desc',
+  descending: false,
+  page: 1,
+  rowsPerPage: 10,
+});
+const pageTitleRef = ref<HTMLElement | null>(null);
 
 const isConfirmSingleDeleteVisible = ref(false);
 const isConfirmMassDeleteVisible = ref(false);
@@ -339,6 +347,15 @@ async function loadTransactionsFromDB() {
   isLoading.value = false;
 }
 onMounted(loadTransactionsFromDB);
+
+watch(
+  () => pagination.value.page,
+  () => {
+    if (pageTitleRef.value) {
+      pageTitleRef.value.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  },
+);
 
 // --- LÓGICA DE FILTRADO Y COMPUTADAS ---
 const filteredTransactions = computed(() => {

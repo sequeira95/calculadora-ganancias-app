@@ -43,3 +43,23 @@ export interface Transaction {
   comment?: string; // Comentario opcional de la transacción
   isCustom?: boolean; // Indica si es un producto personalizado
 }
+
+export interface SaleItem {
+  productId: number;
+  nombre: string;
+  quantity: number;
+  unitPrice: number;
+  unitCost: number;
+  total: number;
+  profit: number;
+  isCustom: boolean;
+}
+
+export interface Sale {
+  id?: number;
+  date: number;
+  customerName: string;
+  total: number;
+  totalProfit: number;
+  items: SaleItem[];
+}
