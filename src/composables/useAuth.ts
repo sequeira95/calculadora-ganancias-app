@@ -70,6 +70,10 @@ export function getAuthSession(): AuthSession | null {
   return sessionState.value;
 }
 
+export function clearAuthSession(): void {
+  persistSession(null);
+}
+
 export function useAuth() {
   const isAuthenticated = computed(() => !!sessionState.value?.token);
 

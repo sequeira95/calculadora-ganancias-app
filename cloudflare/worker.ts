@@ -285,6 +285,89 @@ export default {
         return jsonResponse(manifest, 200, { ETag: etag, 'Cache-Control': 'public, max-age=300' });
       }
 
+      // 1b. Último APK publicado en GitHub Releases (cacheado 5 min)
+      if (url.pathname === '/api/latest-apk.json' && request.method === 'GET') {
+        const fallbackUrl =
+          'https://github.com/sequeira95/calculadora-ganancias-app/releases/latest/download/CalculadoraGanancias.apk';
+        let latestVersion = '1.1.0';
+        let releaseDate = '2026-12-01';
+        let bundleSizeKb = 0;
+        let apkDownloadUrl = fallbackUrl;
+        let notes: string[] = ['Mejoras generales de rendimiento y estabilidad'];
+
+        try {
+          const ghRes = await fetch(
+            'https://api.github.com/repos/sequeira95/calculadora-ganancias-app/releases/latest',
+            {
+              headers: {
+                'User-Agent': 'CalculadoraGanancias-Worker',
+                Accept: 'application/vnd.github+json',
+              },
+              cf: { cacheTtl: 300, cacheEverything: true },
+            } as RequestInit,
+          );
+
+          if (ghRes.ok) {
+            const rel = (await ghRes.json()) as {
+              tag_name?: string;
+              published_at?: string;
+              body?: string;
+              assets?: Array<{ name?: string; size?: number; browser_download_url?: string }>;
+            };
+            if (rel.tag_name) {
+              latestVersion = rel.tag_name.replace(/^v/i, '');
+            }
+            if (rel.published_at) {
+              releaseDate = rel.published_at.slice(0, 10);
+            }
+            const apkAsset =
+              rel.assets?.find((a) => a.name === 'CalculadoraGanancias.apk') ||
+              rel.assets?.find((a) => a.name?.endsWith('.apk'));
+            if (apkAsset?.browser_download_url) {
+              apkDownloadUrl = apkAsset.browser_download_url;
+            }
+            if (apkAsset?.size) {
+              bundleSizeKb = Math.round(apkAsset.size / 1024);
+            }
+            if (rel.body) {
+              const parsed = rel.body
+                .split('\n')
+                .map((line) => line.replace(/^[-*#\s]+/, '').trim())
+                .filter((line) => line.length > 0 && !line.startsWith('Descarga directa'))
+                .slice(0, 5);
+              if (parsed.length > 0) {
+                notes = parsed;
+              }
+            }
+          }
+        } catch {
+          // Mantener fallback si GitHub API falla temporalmente
+        }
+
+        const etag = `"apk-${latestVersion}"`;
+        if (request.headers.get('If-None-Match') === etag) {
+          return new Response(null, {
+            status: 304,
+            headers: { ...CORS_HEADERS, ETag: etag, 'Cache-Control': 'public, max-age=300' },
+          });
+        }
+
+        return jsonResponse(
+          {
+            channel: 'v2-stable',
+            latestVersion,
+            minNativeVersion: '1.0.0',
+            severity: 'minor',
+            releaseDate,
+            bundleSizeKb,
+            apkDownloadUrl,
+            notes,
+          },
+          200,
+          { ETag: etag, 'Cache-Control': 'public, max-age=300' },
+        );
+      }
+
       if (!env.DB) {
         return jsonResponse({ error: 'Base de datos D1 no vinculada' }, 503);
       }
@@ -552,6 +635,9 @@ export default {
               : changes;
 
           if (allowedChanges.length > 0) {
+            // Usar la hora del servidor al recibir el lote para que otros dispositivos
+            // que ya sincronizaron antes también reciban registros históricos subidos después.
+            const serverReceiveTs = Date.now();
             const statements = allowedChanges.map((c) =>
               env.DB!.prepare(
                 `INSERT INTO sync_records (tenant_id, entity_type, record_id, payload_json, updated_at, deleted)
@@ -560,14 +646,13 @@ export default {
                  DO UPDATE SET
                    payload_json = excluded.payload_json,
                    updated_at = excluded.updated_at,
-                   deleted = excluded.deleted
-                 WHERE excluded.updated_at >= sync_records.updated_at`,
+                   deleted = excluded.deleted`,
               ).bind(
                 businessId,
                 c.entityType,
                 c.recordId,
                 JSON.stringify(c.payload),
-                c.updatedAt,
+                Math.max(Number(c.updatedAt) || 0, serverReceiveTs),
                 c.deleted ? 1 : 0,
               ),
             );

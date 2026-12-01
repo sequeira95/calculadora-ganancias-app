@@ -159,7 +159,16 @@
                 </div>
               </div>
             </div>
-            <div class="col-12 col-md-auto">
+            <div class="col-12 col-md-auto row q-gutter-sm">
+              <q-btn
+                flat
+                no-caps
+                color="negative"
+                icon="cloud_download"
+                label="Descartar locales y usar nube"
+                :loading="isSyncing"
+                @click="handleDiscardLocalAndPull"
+              />
               <q-btn
                 color="primary"
                 icon="cloud_upload"
@@ -341,6 +350,57 @@
         </q-card>
       </div>
     </div>
+    <!-- Diálogo de seguridad al iniciar sesión o unirse con datos locales previos -->
+    <q-dialog v-model="isLocalDataConflictDialogVisible" persistent>
+      <q-card style="min-width: 320px; max-width: 480px; border-radius: 14px">
+        <q-card-section class="row items-center q-pb-sm">
+          <q-icon name="warning_amber" color="warning" size="md" class="q-mr-sm" />
+          <div class="text-h6">Datos locales detectados</div>
+        </q-card-section>
+
+        <q-card-section class="q-pt-none text-body2">
+          <p class="q-mb-sm">
+            Este dispositivo tiene <strong>{{ localSummary.total }} registros locales</strong>
+            ({{ localSummary.products }} productos, {{ localSummary.sales }} ventas,
+            {{ localSummary.expenses }} gastos).
+          </p>
+          <p class="q-mb-none text-grey-7">
+            Si iniciaste sesión en una cuenta existente o te uniste a una organización, te
+            recomendamos usar los datos de la nube para evitar mezclar o duplicar información.
+          </p>
+        </q-card-section>
+
+        <q-card-actions vertical align="stretch" class="q-px-md q-pb-md q-gutter-y-sm">
+          <q-btn
+            unelevated
+            no-caps
+            color="primary"
+            icon="cloud_download"
+            label="Usar solo datos de la nube (Descartar locales)"
+            :loading="isSyncing"
+            @click="handleDiscardLocalAndPull"
+          />
+          <q-btn
+            v-if="canModifyData"
+            outline
+            no-caps
+            color="secondary"
+            icon="merge_type"
+            label="Mantener locales y combinar con la nube"
+            :loading="isSyncing"
+            @click="handleKeepLocalAndMerge"
+          />
+          <q-btn
+            flat
+            no-caps
+            color="grey-7"
+            icon="logout"
+            label="Cancelar y mantener solo local (Cerrar sesión)"
+            @click="handleCancelConflictAndLogout"
+          />
+        </q-card-actions>
+      </q-card>
+    </q-dialog>
   </q-page>
 </template>
 
@@ -352,6 +412,8 @@ import {
   getLastSyncedAt,
   getLocalDataSummary,
   isBusinessMigrated,
+  logoutAndPurgeIfInvited,
+  resetAndPullFromCloud,
   syncWithCloud,
   type LocalDataSummary,
 } from 'src/utils/cloudSyncService';
@@ -379,6 +441,7 @@ const { settings } = useSettings();
 const authTab = ref<'login' | 'register'>('login');
 const isSubmitting = ref(false);
 const isSyncing = ref(false);
+const isLocalDataConflictDialogVisible = ref(false);
 
 const loginForm = ref({ email: '', password: '' });
 const registerForm = ref({
@@ -441,6 +504,9 @@ async function handleLogin() {
     await login(loginForm.value);
     showSuccessNotification('Sesión iniciada con éxito.');
     await refreshStatus();
+    if (localSummary.value.total > 0) {
+      isLocalDataConflictDialogVisible.value = true;
+    }
   } catch (err) {
     showErrorNotification(err instanceof Error ? err.message : 'Error al iniciar sesión.');
   } finally {
@@ -461,6 +527,9 @@ async function handleRegister() {
     });
     showSuccessNotification('Cuenta creada con éxito.');
     await refreshStatus();
+    if (registerForm.value.hasInvite && localSummary.value.total > 0) {
+      isLocalDataConflictDialogVisible.value = true;
+    }
   } catch (err) {
     showErrorNotification(err instanceof Error ? err.message : 'Error al crear la cuenta.');
   } finally {
@@ -468,11 +537,16 @@ async function handleRegister() {
   }
 }
 
-function handleLogout() {
-  logout();
+async function handleLogout() {
+  const { purgedLocalData } = await logoutAndPurgeIfInvited();
   members.value = [];
   generatedInviteCode.value = '';
-  showSuccessNotification('Sesión cerrada. La app continúa funcionando en modo local.');
+  localSummary.value = await getLocalDataSummary();
+  showSuccessNotification(
+    purgedLocalData
+      ? 'Sesión cerrada. Se limpiaron los datos de la organización en este dispositivo.'
+      : 'Sesión cerrada. La app continúa funcionando en modo local.',
+  );
 }
 
 function handleBusinessSwitch(businessId: string) {
@@ -492,6 +566,37 @@ async function handleFullMigration() {
   } finally {
     isSyncing.value = false;
   }
+}
+
+async function handleDiscardLocalAndPull() {
+  isSyncing.value = true;
+  try {
+    const res = await resetAndPullFromCloud();
+    isLocalDataConflictDialogVisible.value = false;
+    showSuccessNotification(
+      `Datos locales reemplazados. Descargados ${res.pulled} registros de la nube.`,
+    );
+    await refreshStatus();
+  } catch (err) {
+    showErrorNotification(
+      err instanceof Error ? err.message : 'Error al descargar datos de la nube.',
+    );
+  } finally {
+    isSyncing.value = false;
+  }
+}
+
+async function handleKeepLocalAndMerge() {
+  await handleFullMigration();
+  isLocalDataConflictDialogVisible.value = false;
+}
+
+function handleCancelConflictAndLogout() {
+  isLocalDataConflictDialogVisible.value = false;
+  logout();
+  members.value = [];
+  generatedInviteCode.value = '';
+  showSuccessNotification('Inicio de sesión cancelado. Tus datos locales se mantienen intactos.');
 }
 
 async function handleSyncNow() {

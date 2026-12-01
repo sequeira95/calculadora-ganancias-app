@@ -5,9 +5,12 @@ import type { UpdateChannel } from 'src/types/models';
 import { getActiveSettings } from '../composables/useSettings.ts';
 import { getApiBaseUrl } from '../composables/useAuth.ts';
 
-export const APP_VERSION = '1.1.0';
+const ENV_APP_VERSION = (import.meta as unknown as { env?: { VITE_APP_VERSION?: string } }).env
+  ?.VITE_APP_VERSION;
+export const APP_VERSION = ENV_APP_VERSION?.trim() || '1.1.0';
 const LAST_CHECK_KEY = 'ota-last-check-timestamp';
 const LAST_ETAG_KEY = 'ota-last-manifest-etag';
+const LAST_APK_ETAG_KEY = 'ota-last-apk-etag';
 const APPLIED_OTA_VERSION_KEY = 'ota-applied-web-version';
 
 export type UpdateSeverity = 'none' | 'patch' | 'minor' | 'major';
@@ -20,8 +23,15 @@ export interface VersionManifest {
   releaseDate: string;
   bundleSizeKb: number;
   bundleUrl?: string;
+  apkDownloadUrl?: string;
   sha256?: string;
   notes: string[];
+}
+
+export function isNativeAndroidApp(): boolean {
+  if (typeof window === 'undefined') return false;
+  const cap = (window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor;
+  return cap?.isNativePlatform?.() === true;
 }
 
 export interface UpdateCheckState {
@@ -114,11 +124,15 @@ export async function checkForUpdates(options: { manual?: boolean } = {}): Promi
 
     // Consultar manifiesto con ETag (HTTP 304 ~200 bytes) usando la URL configurada por entorno
     const baseUrl = getApiBaseUrl();
+    const isNative = isNativeAndroidApp();
     if (baseUrl.startsWith('http')) {
-      const url = `${baseUrl}/api/version-manifest.json?channel=${encodeURIComponent(settings.updateChannel)}`;
+      const url = isNative
+        ? `${baseUrl}/api/latest-apk.json`
+        : `${baseUrl}/api/version-manifest.json?channel=${encodeURIComponent(settings.updateChannel)}`;
+      const etagStorageKey = isNative ? LAST_APK_ETAG_KEY : LAST_ETAG_KEY;
       const headers: Record<string, string> = { Accept: 'application/json' };
       const cachedEtag =
-        typeof localStorage !== 'undefined' ? localStorage.getItem(LAST_ETAG_KEY) : null;
+        typeof localStorage !== 'undefined' ? localStorage.getItem(etagStorageKey) : null;
       if (cachedEtag) {
         headers['If-None-Match'] = cachedEtag;
       }
@@ -133,11 +147,11 @@ export async function checkForUpdates(options: { manual?: boolean } = {}): Promi
       if (response.ok) {
         const etag = response.headers.get('ETag');
         if (etag && typeof localStorage !== 'undefined') {
-          localStorage.setItem(LAST_ETAG_KEY, etag);
+          localStorage.setItem(etagStorageKey, etag);
         }
 
         const manifest = (await response.json()) as VersionManifest;
-        const currentVer = getEffectiveVersion();
+        const currentVer = isNative ? APP_VERSION : getEffectiveVersion();
         const severity = classifyUpdateSeverity(currentVer, manifest.latestVersion);
 
         if (severity === 'none') {
@@ -147,7 +161,13 @@ export async function checkForUpdates(options: { manual?: boolean } = {}): Promi
 
         manifest.severity = severity;
 
-        // Parches menores: se aplican automáticamente sin molestar al usuario
+        // En Android nativo (APK), siempre avisar para que el usuario descargue e instale el APK
+        if (isNative) {
+          updateState.value.availableUpdate = manifest;
+          return { status: 'prompt-required', manifest };
+        }
+
+        // En Web: parches menores se aplican silenciosamente vía Service Worker
         if (severity === 'patch' && settings.autoSilentUpdates) {
           await applyInAppUpdate(manifest, { silent: true });
           return { status: 'silent-applied', manifest };
@@ -183,6 +203,15 @@ export async function applyInAppUpdate(
   options: { silent?: boolean } = {},
 ): Promise<boolean> {
   try {
+    if (isNativeAndroidApp() && manifest.apkDownloadUrl && typeof window !== 'undefined') {
+      const opened = window.open(manifest.apkDownloadUrl, '_system');
+      if (!opened) {
+        window.open(manifest.apkDownloadUrl, '_blank');
+      }
+      updateState.value.availableUpdate = null;
+      return true;
+    }
+
     if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
       const registration = await navigator.serviceWorker.getRegistration();
       if (registration?.waiting) {

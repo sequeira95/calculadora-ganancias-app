@@ -9,7 +9,7 @@ import type {
   Sale,
   Transaction,
 } from 'src/types/models';
-import { getApiBaseUrl, getAuthSession } from 'src/composables/useAuth';
+import { clearAuthSession, getApiBaseUrl, getAuthSession } from 'src/composables/useAuth';
 import { getActiveSettings } from 'src/composables/useSettings';
 
 const LAST_SYNC_STORAGE_KEY = 'app-cloud-last-sync-at';
@@ -221,7 +221,9 @@ export async function syncWithCloud(options: { forceFullPush?: boolean } = {}): 
   const settings = getActiveSettings();
   if (settings.wifiOnlySync && typeof navigator !== 'undefined') {
     const conn = (navigator as unknown as { connection?: { type?: string } }).connection;
-    if (conn?.type && conn.type !== 'wifi' && conn.type !== 'ethernet' && !options.forceFullPush) {
+    // En Android WebView conn.type puede venir como 'unknown' incluso estando en Wi-Fi;
+    // solo bloquear si reporta explícitamente red celular.
+    if (conn?.type === 'cellular' && !options.forceFullPush) {
       throw new Error('Modo Solo Wi-Fi activo: conéctate a Wi-Fi para sincronizar.');
     }
   }
@@ -246,6 +248,13 @@ export async function syncWithCloud(options: { forceFullPush?: boolean } = {}): 
 
       const pushData = (await pushRes.json()) as { applied?: number; error?: string };
       if (!pushRes.ok) {
+        if ((pushRes.status === 401 || pushRes.status === 403) && isInvitedMember(session, businessId)) {
+          await clearAllLocalBusinessData(businessId);
+          clearAuthSession();
+          throw new Error(
+            'Tu acceso a esta organización fue revocado. Se limpiaron los datos locales por seguridad.',
+          );
+        }
         throw new Error(pushData.error || 'Error subiendo cambios a la nube.');
       }
       pushed += pushData.applied || slice.length;
@@ -265,6 +274,13 @@ export async function syncWithCloud(options: { forceFullPush?: boolean } = {}): 
     error?: string;
   };
   if (!pullRes.ok) {
+    if ((pullRes.status === 401 || pullRes.status === 403) && isInvitedMember(session, businessId)) {
+      await clearAllLocalBusinessData(businessId);
+      clearAuthSession();
+      throw new Error(
+        'Tu acceso a esta organización fue revocado. Se limpiaron los datos locales por seguridad.',
+      );
+    }
     throw new Error(pullData.error || 'Error descargando cambios desde la nube.');
   }
 
@@ -277,4 +293,106 @@ export async function syncWithCloud(options: { forceFullPush?: boolean } = {}): 
   }
 
   return { pushed, pulled, serverTime };
+}
+
+function isInvitedMember(session: ReturnType<typeof getAuthSession>, businessId?: string): boolean {
+  if (!session || !businessId) return false;
+  const biz = session.businesses.find((b) => b.business_id === businessId);
+  return !!biz && biz.role !== 'owner';
+}
+
+export async function clearAllLocalBusinessData(businessId?: string): Promise<void> {
+  await db.transaction(
+    'rw',
+    [db.products, db.expenses, db.transactions, db.sales, db.customers, db.cashClosings],
+    async () => {
+      await Promise.all([
+        db.products.clear(),
+        db.expenses.clear(),
+        db.transactions.clear(),
+        db.sales.clear(),
+        db.customers.clear(),
+        db.cashClosings.clear(),
+      ]);
+    },
+  );
+  if (businessId) {
+    setLastSyncedAt(businessId, 0);
+  }
+}
+
+/**
+ * Cierra sesión y, si el usuario es un invitado (seller/viewer), borra todos los datos
+ * locales de la empresa en este dispositivo por seguridad.
+ */
+export async function logoutAndPurgeIfInvited(): Promise<{ purgedLocalData: boolean }> {
+  const session = getAuthSession();
+  const businessId = session?.activeBusinessId ?? undefined;
+  const shouldPurge = isInvitedMember(session, businessId);
+
+  if (shouldPurge) {
+    await clearAllLocalBusinessData(businessId);
+  }
+  clearAuthSession();
+  return { purgedLocalData: shouldPurge };
+}
+
+/**
+ * Verifica con el servidor si un miembro invitado sigue perteneciendo a la organización.
+ * Si fue expulsado o su sesión fue revocada, limpia los datos locales y cierra sesión.
+ */
+export async function verifyMembershipOrPurge(): Promise<'ok' | 'offline' | 'revoked'> {
+  const session = getAuthSession();
+  const businessId = session?.activeBusinessId ?? undefined;
+  if (!session?.token || !businessId || !isInvitedMember(session, businessId)) {
+    return 'ok';
+  }
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    return 'offline';
+  }
+
+  const baseUrl = getApiBaseUrl();
+  if (!baseUrl) return 'ok';
+
+  try {
+    const res = await fetch(`${baseUrl}/api/auth/me`, {
+      headers: { Authorization: `Bearer ${session.token}` },
+    });
+    if (res.status === 401 || res.status === 403) {
+      await clearAllLocalBusinessData(businessId);
+      clearAuthSession();
+      return 'revoked';
+    }
+    if (res.ok) {
+      const data = (await res.json()) as {
+        businesses?: Array<{ business_id: string }>;
+      };
+      const stillMember = (data.businesses || []).some((b) => b.business_id === businessId);
+      if (!stillMember) {
+        await clearAllLocalBusinessData(businessId);
+        clearAuthSession();
+        return 'revoked';
+      }
+    }
+  } catch {
+    return 'offline';
+  }
+  return 'ok';
+}
+
+/**
+ * Limpia los datos locales del dispositivo y descarga desde cero los datos de la empresa activa en la nube.
+ * Ideal al iniciar sesión en un dispositivo con datos locales previos o al unirse a una organización.
+ */
+export async function resetAndPullFromCloud(): Promise<SyncResult> {
+  const session = getAuthSession();
+  const businessId = session?.activeBusinessId;
+  if (!session?.token || !businessId) {
+    throw new Error('Inicia sesión para descargar los datos de la nube.');
+  }
+
+  await clearAllLocalBusinessData(businessId);
+  markBusinessMigrated(businessId);
+
+  return syncWithCloud();
 }

@@ -380,8 +380,8 @@
       :width="245"
       :class="$q.dark.isActive ? 'bg-dark text-grey-2' : 'bg-white text-grey-9'"
     >
-      <div class="column full-height justify-between q-py-sm">
-        <q-list padding>
+      <div class="column no-wrap full-height q-py-sm">
+        <q-list padding class="col scroll">
           <q-item-label header class="text-caption text-uppercase text-grey-6 q-px-md">
             {{ isModernMode ? $t('app.mainMenu') : $t('app.classicNav') }}
           </q-item-label>
@@ -495,11 +495,14 @@
         </q-list>
 
         <!-- Pie del Sidebar: tarjeta de Cuenta/Sesión + estado Local/Nube y versión -->
-        <div class="q-px-md q-pb-sm q-gutter-y-sm">
+        <div
+          class="q-px-md q-pt-xs"
+          style="flex-shrink: 0; padding-bottom: max(14px, env(safe-area-inset-bottom))"
+        >
           <!-- Sin sesión: invitación clara a Iniciar sesión / Crear cuenta -->
           <div
             v-if="!isAuthenticated"
-            class="q-pa-sm rounded-borders"
+            class="q-pa-sm q-mb-sm rounded-borders"
             :class="$q.dark.isActive ? 'bg-grey-9 text-grey-2' : 'bg-blue-1 text-grey-9'"
             style="border-radius: 12px; border: 1px solid rgba(37, 99, 235, 0.18)"
           >
@@ -533,7 +536,7 @@
             clickable
             v-ripple
             to="/account"
-            class="rounded-borders q-pa-sm"
+            class="rounded-borders q-pa-sm q-mb-sm"
             :class="$q.dark.isActive ? 'bg-grey-9 text-grey-2' : 'bg-green-1 text-grey-9'"
             style="border-radius: 12px; border: 1px solid rgba(22, 163, 74, 0.22)"
           >
@@ -615,8 +618,18 @@
               Nueva Versión v{{ updateState.availableUpdate.latestVersion }}
             </div>
             <div class="text-caption">
-              Actualización automática interna ({{ updateState.availableUpdate.bundleSizeKb }} KB ·
-              Sin descargar APK)
+              <span v-if="updateState.availableUpdate.apkDownloadUrl">
+                Nueva versión Android disponible ({{
+                  updateState.availableUpdate.bundleSizeKb
+                    ? `${(updateState.availableUpdate.bundleSizeKb / 1024).toFixed(1)} MB`
+                    : 'APK'
+                }}
+                · Conserva tus datos)
+              </span>
+              <span v-else>
+                Actualización automática interna ({{ updateState.availableUpdate.bundleSizeKb }} KB ·
+                Sin descargar APK)
+              </span>
             </div>
           </div>
         </q-card-section>
@@ -631,11 +644,13 @@
         </q-card-section>
 
         <q-card-actions align="right">
-          <q-btn flat label="Mantener mi versión actual" color="grey-7" v-close-popup />
+          <q-btn flat label="Más tarde" color="grey-7" v-close-popup />
           <q-btn
             color="accent"
-            icon="bolt"
-            label="Actualizar Ahora"
+            :icon="updateState.availableUpdate.apkDownloadUrl ? 'download' : 'bolt'"
+            :label="
+              updateState.availableUpdate.apkDownloadUrl ? 'Descargar APK' : 'Actualizar Ahora'
+            "
             @click="confirmApplyMajorUpdate"
           />
         </q-card-actions>
@@ -645,7 +660,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch } from 'vue';
+import { ref, computed, watch, onMounted } from 'vue';
 import { useQuasar } from 'quasar';
 import { useRouter } from 'vue-router';
 import { useTheme } from 'src/composables/useTheme';
@@ -653,7 +668,11 @@ import { useSettings } from 'src/composables/useSettings';
 import { useLanguage } from 'src/composables/useLanguage';
 import { useAuth } from 'src/composables/useAuth';
 import { useVersionManager } from 'src/utils/versionManager';
-import { syncWithCloud } from 'src/utils/cloudSyncService';
+import {
+  logoutAndPurgeIfInvited,
+  syncWithCloud,
+  verifyMembershipOrPurge,
+} from 'src/utils/cloudSyncService';
 import { showErrorNotification, showSuccessNotification } from 'src/utils/notifications';
 
 const $q = useQuasar();
@@ -667,8 +686,18 @@ function toggleLeftDrawer() {
 const { currentTheme, applyTheme } = useTheme();
 const { settings, saveSettings } = useSettings();
 const { currentLanguage, setLanguage } = useLanguage();
-const { session, isAuthenticated, activeBusiness, canViewCostsAndProfits, logout } = useAuth();
+const { session, isAuthenticated, activeBusiness, canViewCostsAndProfits } = useAuth();
 const { updateState, getEffectiveVersion, applyInAppUpdate } = useVersionManager();
+
+onMounted(async () => {
+  const status = await verifyMembershipOrPurge();
+  if (status === 'revoked') {
+    showErrorNotification(
+      'Tu acceso a la organización fue revocado. Se limpiaron los datos locales por seguridad.',
+    );
+    void router.push('/account');
+  }
+});
 
 const userInitial = computed(() => {
   const name = session.value?.user?.name?.trim();
@@ -688,9 +717,16 @@ async function handleHeaderSync() {
   }
 }
 
-function handleHeaderLogout() {
-  logout();
-  showSuccessNotification('Sesión cerrada. La app sigue funcionando en Modo Local.');
+async function handleHeaderLogout() {
+  const { purgedLocalData } = await logoutAndPurgeIfInvited();
+  showSuccessNotification(
+    purgedLocalData
+      ? 'Sesión cerrada. Se limpiaron los datos de la organización en este dispositivo.'
+      : 'Sesión cerrada. La app sigue funcionando en Modo Local.',
+  );
+  if (purgedLocalData) {
+    void router.push('/account');
+  }
 }
 
 const effectiveVersion = computed(() => getEffectiveVersion());

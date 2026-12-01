@@ -58,6 +58,7 @@ jobs:
       - name: Build Quasar Capacitor Android assets
         env:
           VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL || 'https://calculadora-ganancias-api.ricardosequeira4.workers.dev' }}
+          VITE_APP_VERSION: ${{ steps.meta.outputs.version }}
         run: npx quasar build -m capacitor -T android --skip-pkg
 
       - name: Build Android APK
