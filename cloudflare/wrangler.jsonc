@@ -1,0 +1,26 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "calculadora-ganancias-api",
+  "main": "worker.ts",
+  "compatibility_date": "2026-11-30",
+  "observability": {
+    "enabled": true,
+    "head_sampling_rate": 1,
+    "traces": {
+      "enabled": true,
+      "head_sampling_rate": 1
+    }
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "calculadora-ganancias-db",
+      "database_id": "fbefd9e7-d44a-4a20-9f90-24e1df26cca7"
+    }
+  ],
+  "assets": {
+    "directory": "../dist/spa",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  }
+}

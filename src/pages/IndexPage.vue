@@ -2,21 +2,34 @@
   <q-page class="q-pa-md">
     <q-card class="q-mb-md" flat>
       <q-card-section class="row justify-between items-center q-gutter-y-md">
-        <div class="col-12 col-md-4">
-          <q-input
-            ref="searchInputRef"
-            outlined
-            dense
-            debounce="300"
-            v-model="searchTerm"
-            placeholder="Buscar producto..."
-            clearable
-            @clear="handleSearchClear"
-          >
-            <template v-slot:prepend>
-              <q-icon name="search" />
-            </template>
-          </q-input>
+        <div class="col-12 col-md-5 row q-col-gutter-sm">
+          <div class="col-12 col-sm-7">
+            <q-input
+              ref="searchInputRef"
+              outlined
+              dense
+              debounce="300"
+              v-model="searchTerm"
+              placeholder="Buscar producto..."
+              clearable
+              @clear="handleSearchClear"
+            >
+              <template v-slot:prepend>
+                <q-icon name="search" />
+              </template>
+            </q-input>
+          </div>
+          <div class="col-12 col-sm-5">
+            <q-select
+              v-model="categoryFilter"
+              :options="categoryFilterOptions"
+              label="Categoría"
+              outlined
+              dense
+              emit-value
+              map-options
+            />
+          </div>
         </div>
         <div class="col-12 col-md-auto row justify-end">
           <div :class="['q-gutter-sm', $q.screen.lt.sm ? 'column full-width' : 'row']">
@@ -49,6 +62,10 @@
                 >
                   <q-item-section avatar><q-icon name="download" /></q-item-section>
                   <q-item-section>Exportar Excel</q-item-section>
+                </q-item>
+                <q-item clickable v-close-popup @click="downloadTemplate">
+                  <q-item-section avatar><q-icon name="description" /></q-item-section>
+                  <q-item-section>Descargar Plantilla Excel</q-item-section>
                 </q-item>
                 <q-item
                   clickable
@@ -87,16 +104,16 @@
       <q-card-section class="q-pt-none">
         <div class="text-caption text-grey-7">
           Al cargar Excel, asegúrate de que tenga 4 columnas:
-          <strong>nombre, cantidad, costo_total, precio_venta</strong>.
+          <strong>nombre, cantidad, costo_total, precio_venta</strong> (con o sin fila de
+          encabezados).
         </div>
       </q-card-section>
     </q-card>
 
     <q-table
-      :rows="products"
+      :rows="filteredProducts"
       :columns="columns"
       row-key="id"
-      :filter="searchTerm"
       :loading="isLoading"
       no-data-label="Aún no has cargado ningún inventario."
       loading-label="Cargando datos..."
@@ -107,43 +124,24 @@
       bordered
     >
       <template v-slot:top>
-        <div class="text-h6" ref="pageTitleRef">Lista de Productos</div>
-        <div class="row q-col-gutter-xs">
-          <div class="col-6 col-md-auto">
-            <q-chip
-              size="sm"
-              icon="paid"
-              color="positive"
-              text-color="white"
-              class="full-width justify-center"
-            >
-              <span class="text-weight-light q-mr-xs">Ganancia Total:</span>
-              <span class="text-weight-bold">{{ formatCurrency(totalProfit) }}</span>
-            </q-chip>
-          </div>
-          <div class="col-6 col-md-auto">
-            <q-chip
-              size="sm"
-              icon="shopping_cart"
-              color="primary"
-              text-color="white"
-              class="full-width justify-center"
-            >
-              <span class="text-weight-light q-mr-xs">Total Venta:</span>
-              <span class="text-weight-bold">{{ formatCurrency(totalSalesStandard) }}</span>
-            </q-chip>
-          </div>
-          <div class="col-6 col-md-auto">
-            <q-chip
-              size="sm"
-              icon="star"
-              color="accent"
-              text-color="white"
-              class="full-width justify-center"
-            >
-              <span class="text-weight-light q-mr-xs">Total Personalizados:</span>
-              <span class="text-weight-bold">{{ formatCurrency(totalCustomProfit) }}</span>
-            </q-chip>
+        <div class="full-width row items-center justify-between q-gutter-y-sm">
+          <div class="text-h6 text-weight-bold" ref="pageTitleRef">Lista de Productos</div>
+          <div class="row q-gutter-xs">
+            <span class="kpi-pill kpi-pill--positive tabular-nums">
+              <q-icon name="paid" size="15px" />
+              <span>Ganancia Total:</span>
+              <strong>{{ formatCurrency(summary.standardProfit) }}</strong>
+            </span>
+            <span class="kpi-pill kpi-pill--primary tabular-nums">
+              <q-icon name="shopping_cart" size="15px" />
+              <span>Total Venta:</span>
+              <strong>{{ formatCurrency(summary.standardSales) }}</strong>
+            </span>
+            <span class="kpi-pill kpi-pill--accent tabular-nums">
+              <q-icon name="star" size="15px" />
+              <span>{{ separateAccountingLabel }}:</span>
+              <strong>{{ formatCurrency(summary.customProfit) }}</strong>
+            </span>
           </div>
         </div>
       </template>
@@ -152,7 +150,23 @@
         <div class="q-pa-xs col-xs-12 col-sm-6 col-md-4">
           <q-card bordered flat :dark="$q.dark.isActive">
             <q-card-section class="row items-center justify-between">
-              <div class="text-h6 text-grey-8">{{ props.row.nombre }}</div>
+              <div class="col">
+                <div class="text-h6" :class="$q.dark.isActive ? 'text-grey-2' : 'text-grey-9'">
+                  {{ props.row.nombre }}
+                </div>
+                <div class="row items-center q-gutter-xs q-mt-xs">
+                  <q-badge
+                    :color="resolveProductCategory(props.row).color || 'primary'"
+                    outline
+                    :label="resolveProductCategory(props.row).name"
+                  />
+                  <q-badge
+                    v-if="settings.trackInventoryStock"
+                    :color="getStockBadgeColor(props.row.cantidadInventario)"
+                    :label="`Stock: ${props.row.cantidadInventario}`"
+                  />
+                </div>
+              </div>
               <div>
                 <q-btn
                   dense
@@ -253,17 +267,34 @@
               class="text-center"
             >
               <div class="text-subtitle1 text-positive text-weight-bold">
-                Ganancia:
-                {{
-                  formatCurrency(
-                    (props.row.precioVentaUnitario - props.row.costoUnitario) *
-                      (props.row.cantidadVendida || 0),
-                  )
-                }}
+                Ganancia: {{ formatCurrency(calculateProductProfit(props.row)) }}
               </div>
             </q-card-section>
           </q-card>
         </div>
+      </template>
+
+      <template v-slot:body-cell-nombre="props">
+        <q-td :props="props">
+          <div class="row items-center no-wrap q-gutter-x-xs">
+            <span>{{ props.row.nombre }}</span>
+            <q-badge
+              v-if="props.row.isCustom || (props.row.categoryId && props.row.categoryId !== 'general')"
+              :color="resolveProductCategory(props.row).color || 'accent'"
+              outline
+              :label="resolveProductCategory(props.row).name"
+            />
+          </div>
+        </q-td>
+      </template>
+
+      <template v-slot:body-cell-cantidadInventario="props">
+        <q-td :props="props">
+          <q-badge
+            :color="getStockBadgeColor(props.row.cantidadInventario)"
+            :label="props.row.cantidadInventario"
+          />
+        </q-td>
       </template>
 
       <template v-slot:body-cell-cantidadVendida="props">
@@ -287,12 +318,7 @@
       </template>
       <template v-slot:body-cell-ganancia="props">
         <q-td :props="props" class="text-weight-bold">
-          {{
-            formatCurrency(
-              (props.row.precioVentaUnitario - props.row.costoUnitario) *
-                (props.row.cantidadVendida || 0),
-            )
-          }}
+          {{ formatCurrency(calculateProductProfit(props.row)) }}
         </q-td>
       </template>
       <template v-slot:body-cell-comment="props">
@@ -348,45 +374,44 @@
     <q-dialog v-model="isFormDialogVisible" @hide="productToEdit = null">
       <ProductForm :product-to-edit="productToEdit" @save="handleProductSave" />
     </q-dialog>
-    <q-dialog v-model="isConfirmClearDialogVisible"
-      ><q-card
-        ><q-card-section class="row items-center"
-          ><q-avatar icon="warning" color="negative" text-color="white" /><span class="q-ml-sm"
-            >¿Estás seguro de que quieres borrar todos los datos?</span
-          ></q-card-section
-        ><q-card-actions align="right"
-          ><q-btn flat label="Cancelar" color="primary" v-close-popup /><q-btn
-            flat
-            label="Borrar Todo"
-            color="negative"
-            @click="confirmClearData" /></q-card-actions></q-card
-    ></q-dialog>
-    <q-dialog v-model="isConfirmDeleteDialogVisible"
-      ><q-card
-        ><q-card-section class="row items-center"
-          ><q-avatar icon="warning" color="negative" text-color="white" /><span class="q-ml-sm"
-            >¿Estás seguro de que quieres eliminar este producto?</span
-          ></q-card-section
-        ><q-card-actions align="right"
-          ><q-btn flat label="Cancelar" color="primary" v-close-popup /><q-btn
-            flat
-            label="Eliminar"
-            color="negative"
-            @click="confirmDeleteProduct" /></q-card-actions></q-card
-    ></q-dialog>
-    <q-dialog v-model="isConfirmResetDialogVisible"
-      ><q-card
-        ><q-card-section class="row items-center"
-          ><q-avatar icon="restart_alt" color="primary" text-color="white" /><span class="q-ml-sm"
+    <q-dialog v-model="isConfirmClearDialogVisible">
+      <q-card>
+        <q-card-section class="row items-center">
+          <q-avatar icon="warning" color="negative" text-color="white" />
+          <span class="q-ml-sm">¿Estás seguro de que quieres borrar todos los datos?</span>
+        </q-card-section>
+        <q-card-actions align="right">
+          <q-btn flat label="Cancelar" color="primary" v-close-popup />
+          <q-btn flat label="Borrar Todo" color="negative" @click="confirmClearData" />
+        </q-card-actions>
+      </q-card>
+    </q-dialog>
+    <q-dialog v-model="isConfirmDeleteDialogVisible">
+      <q-card>
+        <q-card-section class="row items-center">
+          <q-avatar icon="warning" color="negative" text-color="white" />
+          <span class="q-ml-sm">¿Estás seguro de que quieres eliminar este producto?</span>
+        </q-card-section>
+        <q-card-actions align="right">
+          <q-btn flat label="Cancelar" color="primary" v-close-popup />
+          <q-btn flat label="Eliminar" color="negative" @click="confirmDeleteProduct" />
+        </q-card-actions>
+      </q-card>
+    </q-dialog>
+    <q-dialog v-model="isConfirmResetDialogVisible">
+      <q-card>
+        <q-card-section class="row items-center">
+          <q-avatar icon="restart_alt" color="primary" text-color="white" />
+          <span class="q-ml-sm"
             >¿Estás seguro de que quieres resetear todas las ventas a cero?</span
-          ></q-card-section
-        ><q-card-actions align="right"
-          ><q-btn flat label="Cancelar" v-close-popup /><q-btn
-            flat
-            label="Resetear"
-            color="primary"
-            @click="confirmResetAllSales" /></q-card-actions></q-card
-    ></q-dialog>
+          >
+        </q-card-section>
+        <q-card-actions align="right">
+          <q-btn flat label="Cancelar" v-close-popup />
+          <q-btn flat label="Resetear" color="primary" @click="confirmResetAllSales" />
+        </q-card-actions>
+      </q-card>
+    </q-dialog>
 
     <q-dialog v-model="isConfirmSaveSaleDialogVisible">
       <q-card style="min-width: 350px">
@@ -394,7 +419,7 @@
           <div class="text-h6">Confirmar Fecha de Venta</div>
           <p>
             Selecciona la fecha para registrar los productos vendidos. Después, las cantidades se
-            resetearán.
+            resetearán{{ settings.trackInventoryStock ? ' y se descontará el stock disponible' : '' }}.
           </p>
         </q-card-section>
         <q-card-section class="q-pt-none">
@@ -406,6 +431,21 @@
             dense
             class="q-mt-sm"
           />
+          <q-input
+            v-if="settings.enableReceipts"
+            v-model="customerPhone"
+            label="WhatsApp del Cliente (Opcional)"
+            outlined
+            dense
+            class="q-mt-sm"
+          />
+          <q-checkbox
+            v-if="settings.enableReceipts"
+            v-model="openReceiptOnSave"
+            label="Ver / compartir comprobante al guardar (Opcional)"
+            dense
+            class="q-mt-sm"
+          />
         </q-card-section>
         <q-card-actions align="right">
           <q-btn flat label="Cancelar" v-close-popup />
@@ -413,30 +453,34 @@
         </q-card-actions>
       </q-card>
     </q-dialog>
+
+    <ReceiptDialog v-model="isReceiptDialogVisible" :sale="lastSavedSale" />
   </q-page>
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, computed, watch } from 'vue';
-import { read, utils } from 'xlsx';
+import { ref, onMounted, onUnmounted, computed, watch } from 'vue';
 import { useQuasar, type QTableProps, type QInput } from 'quasar';
 import ProductForm from 'src/components/ProductForm.vue';
 import DatePicker from 'src/components/DatePicker.vue';
+import ReceiptDialog from 'src/components/ReceiptDialog.vue';
 import { showSuccessNotification, showErrorNotification } from 'src/utils/notifications';
 import { db } from 'src/utils/db';
-import type { Product, Transaction, Sale, SaleItem } from 'src/types/models';
-// import { Filesystem, Directory } from '@capacitor/filesystem';
-// import { Capacitor } from '@capacitor/core';
+import type { Product, Sale } from 'src/types/models';
 import { exportToExcel as exportUtil } from 'src/utils/excelExporter';
+import { parseProductsFromExcel } from 'src/utils/excelImporter';
+import { downloadProductTemplateExcel } from 'src/utils/backupService';
+import { recordSale } from 'src/utils/salesService';
+import {
+  calculateProductProfit,
+  createKeyedDebouncer,
+  summarizeProducts,
+} from 'src/utils/calculations';
+import { formatCurrency } from 'src/utils/formatters';
+import { useSettings } from 'src/composables/useSettings';
 
 const $q = useQuasar();
-
-interface RawExcelProduct {
-  nombre: string;
-  cantidadInventario: number;
-  costoTotal: number;
-  precioVentaUnitario: number;
-}
+const { settings, separateAccountingLabel, resolveProductCategory } = useSettings();
 
 interface ProductWithUI extends Product {
   showComment?: boolean;
@@ -446,6 +490,7 @@ interface ProductWithUI extends Product {
 const products = ref<ProductWithUI[]>([]);
 const isLoading = ref<boolean>(true);
 const searchTerm = ref<string>('');
+const categoryFilter = ref<string>('all');
 const pagination = ref({
   sortBy: 'desc',
   descending: false,
@@ -464,9 +509,35 @@ const isConfirmSaveSaleDialogVisible = ref(false);
 const productToDeleteId = ref<number | null>(null);
 const saleDate = ref<number>(Date.now());
 const customerName = ref<string>('');
+const customerPhone = ref<string>('');
+const openReceiptOnSave = ref<boolean>(false);
+const isReceiptDialogVisible = ref<boolean>(false);
+const lastSavedSale = ref<Sale | null>(null);
 const fabOpen = ref(false);
 const fabPos = ref<[number, number]>([18, 18]);
 const searchInputRef = ref<QInput | null>(null);
+
+const categoryFilterOptions = computed(() => [
+  { label: 'Todas las categorías', value: 'all' },
+  ...settings.value.categories.map((c) => ({ label: c.name, value: c.id })),
+]);
+
+const filteredProducts = computed(() => {
+  const term = searchTerm.value.trim().toLowerCase();
+  return products.value.filter((p) => {
+    const matchesSearch = !term || p.nombre.toLowerCase().includes(term);
+    if (!matchesSearch) return false;
+    if (categoryFilter.value === 'all') return true;
+    const cat = resolveProductCategory(p);
+    return cat.id === categoryFilter.value;
+  });
+});
+
+function getStockBadgeColor(stock: number): string {
+  if (stock <= 0) return 'negative';
+  if (stock <= settings.value.lowStockThreshold) return 'warning';
+  return 'positive';
+}
 
 // --- UTILITY FUNCTIONS ---
 function onNumericInput(evt: KeyboardEvent) {
@@ -508,6 +579,36 @@ onMounted(() => {
   void loadProductsFromDB();
 });
 
+const salesDebouncer = createKeyedDebouncer<number, [number]>(
+  async (productId, numericValue) => {
+    try {
+      await db.products.update(productId, {
+        cantidadVendida: numericValue,
+        updatedAt: Date.now(),
+      });
+    } catch {
+      showErrorNotification('No se pudo guardar la venta.');
+    }
+  },
+  350,
+);
+
+const commentDebouncer = createKeyedDebouncer<number, [string]>(
+  async (productId, comment) => {
+    try {
+      await db.products.update(productId, { comment, updatedAt: Date.now() });
+    } catch {
+      showErrorNotification('No se pudo guardar el comentario.');
+    }
+  },
+  350,
+);
+
+onUnmounted(() => {
+  salesDebouncer.cancelAll();
+  commentDebouncer.cancelAll();
+});
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const moveFab = (ev: any) => {
   if (ev.isFinal) {
@@ -516,38 +617,6 @@ const moveFab = (ev: any) => {
   fabPos.value = [fabPos.value[0] - ev.delta.x, fabPos.value[1] - ev.delta.y];
 };
 
-const updateSalesInDB = (() => {
-  let timeout: ReturnType<typeof setTimeout>;
-  return (productId: number, numericValue: number) => {
-    clearTimeout(timeout);
-    timeout = setTimeout(() => {
-      void (async () => {
-        try {
-          await db.products.update(productId, { cantidadVendida: numericValue });
-        } catch {
-          showErrorNotification('No se pudo guardar la venta.');
-        }
-      })();
-    }, 500);
-  };
-})();
-
-const updateCommentInDB = (() => {
-  let timeout: ReturnType<typeof setTimeout>;
-  return (productId: number, comment: string) => {
-    clearTimeout(timeout);
-    timeout = setTimeout(() => {
-      void (async () => {
-        try {
-          await db.products.update(productId, { comment });
-        } catch {
-          showErrorNotification('No se pudo guardar el comentario.');
-        }
-      })();
-    }, 500);
-  };
-})();
-
 function updateSales(productId: number | undefined, value: string | number | null) {
   if (typeof productId === 'undefined') return;
   const stringValue = String(value ?? '');
@@ -555,7 +624,7 @@ function updateSales(productId: number | undefined, value: string | number | nul
   const product = products.value.find((p) => p.id === productId);
   if (product) {
     product.cantidadVendida = numericValue;
-    updateSalesInDB(productId, numericValue);
+    salesDebouncer.schedule(productId, numericValue);
   }
 }
 
@@ -565,7 +634,7 @@ function updateComment(productId: number | undefined, value: string | number | n
   const product = products.value.find((p) => p.id === productId);
   if (product) {
     product.comment = comment;
-    updateCommentInDB(productId, comment);
+    commentDebouncer.schedule(productId, comment);
   }
 }
 
@@ -587,16 +656,29 @@ function decrementSale(productId: number | undefined) {
   }
 }
 
-function resetSingleSale(productId: number | undefined) {
+async function resetSingleSale(productId: number | undefined) {
   if (typeof productId === 'undefined') return;
-  updateSales(productId, 0);
-  updateComment(productId, '');
-  void db.products.update(productId, { cantidadVendida: 0, comment: '' });
+  salesDebouncer.cancel(productId);
+  commentDebouncer.cancel(productId);
+  const product = products.value.find((p) => p.id === productId);
+  if (product) {
+    product.cantidadVendida = 0;
+    product.comment = '';
+  }
+  try {
+    await db.products.update(productId, { cantidadVendida: 0, comment: '', updatedAt: Date.now() });
+  } catch {
+    showErrorNotification('Error al resetear el producto.');
+  }
 }
 
 // --- FILE & FORM HANDLING ---
 function triggerFileInput() {
   fileInput.value?.click();
+}
+
+async function downloadTemplate() {
+  await downloadProductTemplateExcel();
 }
 
 function openProductForm(product: Product | null = null) {
@@ -606,11 +688,12 @@ function openProductForm(product: Product | null = null) {
 
 async function handleProductSave(productData: Product) {
   try {
+    const now = Date.now();
     if (productData.id) {
-      await db.products.update(productData.id, productData);
+      await db.products.update(productData.id, { ...productData, updatedAt: now });
       showSuccessNotification('Producto actualizado con éxito.');
     } else {
-      await db.products.add({ ...productData, cantidadVendida: 0, comment: '' });
+      await db.products.add({ ...productData, cantidadVendida: 0, comment: '', updatedAt: now });
       showSuccessNotification('Producto guardado con éxito.');
     }
     await loadProductsFromDB();
@@ -620,49 +703,22 @@ async function handleProductSave(productData: Product) {
   }
 }
 
-function handleFileUpload(event: Event) {
+async function handleFileUpload(event: Event) {
   const target = event.target as HTMLInputElement;
   const file = target.files?.[0];
   if (!file) return;
   isLoading.value = true;
-  const reader = new FileReader();
-  reader.onload = async (e: ProgressEvent<FileReader>) => {
-    try {
-      const data = new Uint8Array(e.target?.result as ArrayBuffer);
-      const workbook = read(data, { type: 'array' });
-      const sheetName = workbook.SheetNames[0];
-      if (!sheetName) throw new Error('El archivo Excel no contiene hojas.');
-      const worksheet = workbook.Sheets[sheetName];
-      if (!worksheet) throw new Error(`La hoja '${sheetName}' no se encontró.`);
-
-      const jsonRawProducts: RawExcelProduct[] = utils.sheet_to_json<RawExcelProduct>(worksheet, {
-        header: ['nombre', 'cantidadInventario', 'costoTotal', 'precioVentaUnitario'],
-        range: 1,
-      });
-
-      const productsToSave: Product[] = jsonRawProducts.map((raw) => ({
-        nombre: raw.nombre,
-        cantidadInventario: raw.cantidadInventario,
-        precioVentaUnitario: raw.precioVentaUnitario,
-        costoUnitario:
-          raw.cantidadInventario > 0 && typeof raw.costoTotal === 'number'
-            ? raw.costoTotal / raw.cantidadInventario
-            : 0,
-        cantidadVendida: 0,
-        comment: '',
-      }));
-
-      await db.products.bulkAdd(productsToSave);
-      await loadProductsFromDB();
-      showSuccessNotification(`Éxito: ${productsToSave.length} productos cargados.`);
-    } catch (error) {
-      showErrorNotification(`Error: ${error instanceof Error ? error.message : 'Desconocido'}`);
-    } finally {
-      isLoading.value = false;
-      if (target) target.value = '';
-    }
-  };
-  reader.readAsArrayBuffer(file);
+  try {
+    const productsToSave = await parseProductsFromExcel(file);
+    await db.products.bulkAdd(productsToSave);
+    await loadProductsFromDB();
+    showSuccessNotification(`Éxito: ${productsToSave.length} productos cargados.`);
+  } catch (error) {
+    showErrorNotification(`Error: ${error instanceof Error ? error.message : 'Desconocido'}`);
+  } finally {
+    isLoading.value = false;
+    if (target) target.value = '';
+  }
 }
 
 // --- DIALOG CONFIRMATIONS ---
@@ -671,6 +727,8 @@ function openClearConfirmDialog() {
 }
 async function confirmClearData() {
   try {
+    salesDebouncer.cancelAll();
+    commentDebouncer.cancelAll();
     await db.products.clear();
     await loadProductsFromDB();
     showSuccessNotification('Todos los datos han sido borrados.');
@@ -690,6 +748,8 @@ function openDeleteProductDialog(id: number | undefined) {
 async function confirmDeleteProduct() {
   if (productToDeleteId.value === null) return;
   try {
+    salesDebouncer.cancel(productToDeleteId.value);
+    commentDebouncer.cancel(productToDeleteId.value);
     await db.products.delete(productToDeleteId.value);
     await loadProductsFromDB();
     showSuccessNotification('Producto eliminado con éxito.');
@@ -706,7 +766,24 @@ function openResetSalesDialog() {
 }
 async function confirmResetAllSales() {
   try {
-    const updatedProducts = products.value.map((p) => ({ ...p, cantidadVendida: 0, comment: '' }));
+    salesDebouncer.cancelAll();
+    commentDebouncer.cancelAll();
+    const now = Date.now();
+    const updatedProducts = products.value.map((p) => {
+      const clean: Product = {
+        ...(p.id !== undefined ? { id: p.id } : {}),
+        nombre: p.nombre,
+        cantidadInventario: p.cantidadInventario,
+        costoUnitario: p.costoUnitario,
+        precioVentaUnitario: p.precioVentaUnitario,
+        cantidadVendida: 0,
+        comment: '',
+        isCustom: !!p.isCustom,
+        ...(p.categoryId ? { categoryId: p.categoryId } : {}),
+        updatedAt: now,
+      };
+      return clean;
+    });
     await db.products.bulkPut(updatedProducts);
     await loadProductsFromDB();
     showSuccessNotification('Todas las ventas han sido reseteadas.');
@@ -726,63 +803,28 @@ function handleFabClick() {
 function openSaveSaleDialog() {
   saleDate.value = Date.now();
   customerName.value = '';
+  customerPhone.value = '';
   isConfirmSaveSaleDialogVisible.value = true;
 }
+
 async function confirmSaveSale() {
-  const productsToRecord = products.value.filter((p) => p.cantidadVendida && p.cantidadVendida > 0);
-  if (productsToRecord.length === 0) {
-    showErrorNotification('No hay ventas para guardar.');
-    isConfirmSaveSaleDialogVisible.value = false;
-    return;
-  }
-
-  // 1. Prepare transactions (legacy/stats compatibility)
-  const newTransactions: Transaction[] = productsToRecord.map((p) => ({
-    type: 'sale',
-    date: saleDate.value,
-    name: p.nombre,
-    quantity: p.cantidadVendida!,
-    unitCost: p.costoUnitario,
-    unitPrice: p.precioVentaUnitario,
-    profit: (p.precioVentaUnitario - p.costoUnitario) * p.cantidadVendida!,
-    total: p.precioVentaUnitario * p.cantidadVendida!,
-    ...(p.comment ? { comment: p.comment } : {}),
-    isCustom: !!p.isCustom,
-  }));
-
-  // 2. Prepare Sale (new grouped history)
-  const saleItems: SaleItem[] = productsToRecord.map((p) => ({
-    productId: p.id!,
-    nombre: p.nombre,
-    quantity: p.cantidadVendida!,
-    unitPrice: p.precioVentaUnitario,
-    unitCost: p.costoUnitario,
-    total: p.precioVentaUnitario * p.cantidadVendida!,
-    profit: (p.precioVentaUnitario - p.costoUnitario) * p.cantidadVendida!,
-    isCustom: !!p.isCustom,
-  }));
-
-  const totalSaleAmount = saleItems.reduce((acc, item) => acc + item.total, 0);
-  const totalSaleProfit = saleItems.reduce((acc, item) => acc + item.profit, 0);
-
-  const newSale: Sale = {
-    date: saleDate.value,
-    customerName: customerName.value.trim() || 'Desconocido',
-    total: totalSaleAmount,
-    totalProfit: totalSaleProfit,
-    items: saleItems,
-  };
-
   try {
-    // Transactional block? Dexie doesn't have cross-table transactions in basic usage easily,
-    // but we can just await both.
-    await db.transactions.bulkAdd(newTransactions);
-    await db.sales.add(newSale);
-
-    await confirmResetAllSales();
+    salesDebouncer.cancelAll();
+    commentDebouncer.cancelAll();
+    const result = await recordSale({
+      products: products.value,
+      saleDate: saleDate.value,
+      customerName: customerName.value,
+      customerPhone: customerPhone.value,
+    });
+    await loadProductsFromDB();
     showSuccessNotification('Venta guardada con éxito.');
-  } catch {
-    showErrorNotification('Error al guardar la venta.');
+    if (settings.value.enableReceipts && openReceiptOnSave.value) {
+      lastSavedSale.value = result.sale;
+      isReceiptDialogVisible.value = true;
+    }
+  } catch (error) {
+    showErrorNotification(error instanceof Error ? error.message : 'Error al guardar la venta.');
   } finally {
     isConfirmSaveSaleDialogVisible.value = false;
   }
@@ -790,7 +832,6 @@ async function confirmSaveSale() {
 
 function handleSearchClear() {
   searchTerm.value = '';
-  // Mantener el foco en el input para que el teclado no se cierre en móvil
   if (searchInputRef.value) {
     setTimeout(() => {
       searchInputRef.value?.$el.querySelector('input')?.focus();
@@ -803,6 +844,8 @@ const hasSales = computed(() =>
   products.value.some((p) => p.cantidadVendida && p.cantidadVendida > 0),
 );
 
+const summary = computed(() => summarizeProducts(products.value));
+
 async function exportToExcel() {
   if (products.value.length === 0) {
     showErrorNotification('No hay productos para exportar.');
@@ -811,147 +854,66 @@ async function exportToExcel() {
 
   const dataToExport = products.value.map((p) => ({
     nombre: p.nombre,
+    categoria: resolveProductCategory(p).name,
     cantidad: p.cantidadInventario,
     costo_total: p.costoUnitario * p.cantidadInventario,
     precio_venta: p.precioVentaUnitario,
     cantidad_vendida: p.cantidadVendida || 0,
-    ganancia_calculada: (p.precioVentaUnitario - p.costoUnitario) * (p.cantidadVendida || 0),
+    ganancia_calculada: calculateProductProfit(p),
   }));
-  void (await exportUtil({ data: dataToExport, fileName: 'ReporteGanancias' }));
-  /*const worksheet = utils.json_to_sheet(dataToExport);
-  const workbook = utils.book_new();
-  utils.book_append_sheet(workbook, worksheet, 'Reporte de Ganancias');
+  await exportUtil({ data: dataToExport, fileName: 'ReporteGanancias' });
+}
 
-  if (Capacitor.getPlatform() === 'web') {
-    // 👉 WEB: descarga normal
-    void import('xlsx').then(({ writeFile }) => {
-      writeFile(workbook, 'ReporteGanancias.xlsx');
+const columns = computed<QTableProps['columns']>(() => {
+  const cols: NonNullable<QTableProps['columns']> = [
+    { name: 'nombre', label: 'Producto', field: 'nombre', align: 'left', sortable: true },
+  ];
+
+  if (settings.value.trackInventoryStock) {
+    cols.push({
+      name: 'cantidadInventario',
+      label: 'Stock',
+      field: 'cantidadInventario',
+      align: 'center',
+      sortable: true,
     });
-    showSuccessNotification('Reporte exportado con éxito.');
-    return;
   }
 
-  // 👉 MÓVIL
-  try {
-    // 1. Generar buffer Excel
-    const excelBuffer = write(workbook, {
-      bookType: 'xlsx',
-      type: 'array',
-    });
+  cols.push(
+    {
+      name: 'costoUnitario',
+      label: 'Costo Unit.',
+      field: 'costoUnitario',
+      format: (val: number) => formatCurrency(val),
+      sortable: true,
+    },
+    {
+      name: 'precioVentaUnitario',
+      label: 'Precio Venta Unit.',
+      field: 'precioVentaUnitario',
+      format: (val: number) => formatCurrency(val),
+      sortable: true,
+    },
+    {
+      name: 'cantidadVendida',
+      label: 'Cantidad Vendida',
+      field: 'cantidadVendida',
+      align: 'center',
+    },
+    { name: 'comment', label: 'Comentario', field: 'comment', align: 'left' },
+    {
+      name: 'ganancia',
+      label: 'Ganancia',
+      field: (row: ProductWithUI) => calculateProductProfit(row),
+      align: 'right',
+      sortable: true,
+    },
+    { name: 'actions', label: 'Acciones', field: 'actions', align: 'right' },
+  );
 
-    // 2. Convertir a base64
-    const blob = new Blob([excelBuffer], {
-      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-    });
-    const arrayBuffer = await blob.arrayBuffer();
-    const bytes = new Uint8Array(arrayBuffer);
-    let binary = '';
-    const chunkSize = 0x8000;
-    for (let i = 0; i < bytes.length; i += chunkSize) {
-      binary += String.fromCharCode.apply(
-        null,
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        bytes.subarray(i, i + chunkSize) as any,
-      );
-    }
-    const base64 = btoa(binary);
-    console.log('Archivo convertido a base64, tamaño:', base64.length);
-
-    // 3. Pedir permisos
-    try {
-      await Filesystem.requestPermissions();
-      console.log('Permisos de Filesystem concedidos ✅');
-    } catch (err) {
-      console.error('Error solicitando permisos:', err);
-      showErrorNotification('Error solicitando permisos: ' + JSON.stringify(err));
-      return;
-    }
-
-    // 4. Guardar en diferentes directorios
-    const fileName = 'ReporteGanancias.xlsx';
-    const directories = [Directory.Documents, Directory.External, Directory.Data];
-
-    let saved = false;
-    for (const dir of directories) {
-      try {
-        await Filesystem.writeFile({
-          path: fileName,
-          data: base64,
-          directory: dir,
-        });
-        console.log(`Archivo guardado en: ${dir}/${fileName}`);
-        showSuccessNotification(`Reporte exportado con éxito en ${dir} 📂`);
-        saved = true;
-        break;
-      } catch (err) {
-        console.error(`No se pudo guardar en ${dir}:`, err);
-        showErrorNotification(`No se pudo guardar en ${dir}: ${JSON.stringify(err)}`);
-      }
-    }
-
-    if (!saved) {
-      console.error('No se pudo guardar en ningún directorio disponible.');
-      showErrorNotification('No se pudo guardar en ningún directorio disponible.');
-    }
-  } catch (err) {
-    console.error('Error exportando Excel en móvil:', err);
-    showErrorNotification('Error exportando Excel en móvil: ' + JSON.stringify(err));
-  }*/
-}
-
-const totalProfit = computed<number>(() => {
-  return products.value
-    .filter((p) => !p.isCustom)
-    .reduce(
-      (total, p) => total + (p.precioVentaUnitario - p.costoUnitario) * (p.cantidadVendida || 0),
-      0,
-    );
+  return cols;
 });
 
-const totalSalesStandard = computed<number>(() => {
-  return products.value
-    .filter((p) => !p.isCustom)
-    .reduce((total, p) => total + p.precioVentaUnitario * (p.cantidadVendida || 0), 0);
-});
-
-const totalCustomProfit = computed<number>(() => {
-  return products.value
-    .filter((p) => p.isCustom)
-    .reduce(
-      (total, p) => total + (p.precioVentaUnitario - p.costoUnitario) * (p.cantidadVendida || 0),
-      0,
-    );
-});
-
-function formatCurrency(value: number): string {
-  return new Intl.NumberFormat('es-VE', {
-    style: 'decimal',
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  }).format(value);
-}
-
-const columns: QTableProps['columns'] = [
-  { name: 'nombre', label: 'Producto', field: 'nombre', align: 'left', sortable: true },
-  {
-    name: 'costoUnitario',
-    label: 'Costo Unit.',
-    field: 'costoUnitario',
-    format: (val: number) => formatCurrency(val),
-    sortable: true,
-  },
-  {
-    name: 'precioVentaUnitario',
-    label: 'Precio Venta Unit.',
-    field: 'precioVentaUnitario',
-    format: (val: number) => formatCurrency(val),
-    sortable: true,
-  },
-  { name: 'cantidadVendida', label: 'Cantidad Vendida', field: 'cantidadVendida', align: 'center' },
-  { name: 'comment', label: 'Comentario', field: 'comment', align: 'left' },
-  { name: 'ganancia', label: 'Ganancia', field: 'ganancia', align: 'right', sortable: true },
-  { name: 'actions', label: 'Acciones', field: 'actions', align: 'right' },
-];
 watch(
   () => isConfirmSaveSaleDialogVisible.value,
   (value) => {

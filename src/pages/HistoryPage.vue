@@ -75,80 +75,45 @@
         v-model:pagination="pagination"
       >
         <template v-slot:top-right>
-          <div class="q-gutter-sm row items-center">
-            <q-chip size="sm" icon="functions" color="grey-8" text-color="white">
-              <span class="text-weight-light q-mr-xs">Items:</span>
-              <span class="text-weight-bold">
-                (<span style="color: #ffcdd2" title="Gastos">{{ totalExpenseItems }}</span>
-                |
-                <span style="color: #c8e6c9" title="Ventas">{{ totalSaleItems }}</span>
-                |
-                <span style="color: #b388ff" title="Personalizados">{{ totalCustomItems }}</span
-                >)
-              </span>
-            </q-chip>
-            <div class="row q-col-gutter-xs">
-              <div class="col-6 col-md-auto">
-                <q-chip
-                  size="sm"
-                  icon="paid"
-                  color="positive"
-                  text-color="white"
-                  class="full-width justify-center"
-                >
-                  <span class="text-weight-light q-mr-xs">Ganancia Bruta:</span>
-                  <span class="text-weight-bold">{{ formatCurrency(totalGrossProfit) }}</span>
-                </q-chip>
-              </div>
-              <div class="col-6 col-md-auto">
-                <q-chip
-                  size="sm"
-                  icon="shopping_cart"
-                  color="primary"
-                  text-color="white"
-                  class="full-width justify-center"
-                >
-                  <span class="text-weight-light q-mr-xs">Total Ventas:</span>
-                  <span class="text-weight-bold">{{ formatCurrency(totalSales) }}</span>
-                </q-chip>
-              </div>
-              <div class="col-6 col-md-auto">
-                <q-chip
-                  size="sm"
-                  icon="arrow_downward"
-                  color="negative"
-                  text-color="white"
-                  class="full-width justify-center"
-                >
-                  <span class="text-weight-light q-mr-xs">Total Gastos:</span>
-                  <span class="text-weight-bold">{{ formatCurrency(totalExpenses) }}</span>
-                </q-chip>
-              </div>
-              <div class="col-6 col-md-auto">
-                <q-chip
-                  size="sm"
-                  icon="account_balance_wallet"
-                  color="info"
-                  text-color="white"
-                  class="full-width justify-center"
-                >
-                  <span class="text-weight-light q-mr-xs">Balance Neto:</span>
-                  <span class="text-weight-bold">{{ formatCurrency(netTotal) }}</span>
-                </q-chip>
-              </div>
-              <div class="col-6 col-md-auto">
-                <q-chip
-                  size="sm"
-                  icon="star"
-                  color="accent"
-                  text-color="white"
-                  class="full-width justify-center"
-                >
-                  <span class="text-weight-light q-mr-xs">Total Personalizados:</span>
-                  <span class="text-weight-bold">{{ formatCurrency(totalCustomProfit) }}</span>
-                </q-chip>
-              </div>
-            </div>
+          <div class="row q-gutter-xs items-center">
+            <span class="kpi-pill kpi-pill--neutral tabular-nums">
+              <q-icon name="functions" size="15px" />
+              <span>Items:</span>
+              <strong>
+                ({{ summary.expenseItemCount }} | {{ summary.saleItemCount }} |
+                {{ summary.customItemCount }})
+              </strong>
+              <q-tooltip>Gastos | Ventas | Personalizados</q-tooltip>
+            </span>
+            <span class="kpi-pill kpi-pill--positive tabular-nums">
+              <q-icon name="paid" size="15px" />
+              <span>Ganancia Bruta:</span>
+              <strong>{{ formatCurrency(summary.standardGrossProfit) }}</strong>
+              <q-tooltip>Ganancia de productos estándar (sin personalizados)</q-tooltip>
+            </span>
+            <span class="kpi-pill kpi-pill--primary tabular-nums">
+              <q-icon name="shopping_cart" size="15px" />
+              <span>Total Ventas:</span>
+              <strong>{{ formatCurrency(summary.standardSales) }}</strong>
+              <q-tooltip>Ventas de productos estándar (sin personalizados)</q-tooltip>
+            </span>
+            <span class="kpi-pill kpi-pill--negative tabular-nums">
+              <q-icon name="arrow_downward" size="15px" />
+              <span>Total Gastos:</span>
+              <strong>{{ formatCurrency(summary.totalExpenses) }}</strong>
+            </span>
+            <span class="kpi-pill kpi-pill--info tabular-nums">
+              <q-icon name="account_balance_wallet" size="15px" />
+              <span>Balance Neto:</span>
+              <strong>{{ formatCurrency(summary.netBalance) }}</strong>
+              <q-tooltip>Ganancia Bruta estándar menos Total Gastos</q-tooltip>
+            </span>
+            <span class="kpi-pill kpi-pill--accent tabular-nums">
+              <q-icon name="star" size="15px" />
+              <span>Total Personalizados:</span>
+              <strong>{{ formatCurrency(summary.customProfit) }}</strong>
+              <q-tooltip>Ganancia acumulada de productos personalizados</q-tooltip>
+            </span>
           </div>
         </template>
 
@@ -187,11 +152,15 @@
                 </div>
                 <div v-if="props.row.comment" class="row justify-between">
                   <span class="text-caption text-grey">Comentario:</span>
-                  <span class="text-italic text-grey-8">{{ props.row.comment }}</span>
+                  <span
+                    class="text-italic"
+                    :class="$q.dark.isActive ? 'text-grey-4' : 'text-grey-8'"
+                    >{{ props.row.comment }}</span
+                  >
                 </div>
                 <div v-if="props.row.type === 'sale'" class="row justify-between text-positive">
                   <span class="text-caption">Ganancia:</span>
-                  <span class="text-weight-bold">{{ formatCurrency(props.row.profit) }}</span>
+                  <span class="text-weight-bold">{{ formatCurrency(props.row.profit || 0) }}</span>
                 </div>
                 <div
                   class="row justify-between text-weight-bold"
@@ -232,7 +201,7 @@
         </template>
         <template v-slot:body-cell-profit="props">
           <q-td :props="props" :class="props.row.type === 'sale' ? 'text-positive' : ''">
-            {{ props.row.type === 'sale' ? formatCurrency(props.row.profit) : '—' }}
+            {{ props.row.type === 'sale' ? formatCurrency(props.row.profit || 0) : '—' }}
           </q-td>
         </template>
         <template v-slot:body-cell-actions="props">
@@ -296,16 +265,16 @@
 
 <script setup lang="ts">
 import { ref, onMounted, computed, watch } from 'vue';
-import { read, utils } from 'xlsx';
-// CAMBIO 3: Importar useQuasar
-import { useQuasar, date as qDate, type QTableProps, type QInput } from 'quasar';
+import { useQuasar, type QTableProps, type QInput } from 'quasar';
 import { db } from 'src/utils/db';
 import type { Transaction } from 'src/types/models';
 import DatePicker from 'src/components/DatePicker.vue';
 import { showSuccessNotification, showErrorNotification } from 'src/utils/notifications';
 import { exportToExcel as exportUtil } from 'src/utils/excelExporter';
+import { parseTransactionsFromExcel } from 'src/utils/excelImporter';
+import { isWithinDateRange, summarizeTransactions } from 'src/utils/calculations';
+import { formatCurrency, formatDate } from 'src/utils/formatters';
 
-// CAMBIO 4: Inicializar $q para usarlo en el template
 const $q = useQuasar();
 
 // --- ESTADO ---
@@ -343,10 +312,17 @@ const searchInputRef = ref<QInput | null>(null);
 // --- OBTENCIÓN DE DATOS ---
 async function loadTransactionsFromDB() {
   isLoading.value = true;
-  allTransactions.value = await db.transactions.orderBy('date').reverse().toArray();
-  isLoading.value = false;
+  try {
+    allTransactions.value = await db.transactions.orderBy('date').reverse().toArray();
+  } catch {
+    showErrorNotification('Error al cargar el historial de transacciones.');
+  } finally {
+    isLoading.value = false;
+  }
 }
-onMounted(loadTransactionsFromDB);
+onMounted(() => {
+  void loadTransactionsFromDB();
+});
 
 watch(
   () => pagination.value.page,
@@ -359,56 +335,16 @@ watch(
 
 // --- LÓGICA DE FILTRADO Y COMPUTADAS ---
 const filteredTransactions = computed(() => {
+  const term = searchTerm.value.trim().toLowerCase();
   return allTransactions.value.filter((tx) => {
-    const dateFrom = !dateRange.value.from || tx.date >= dateRange.value.from;
-    const dateTo = !dateRange.value.to || tx.date <= dateRange.value.to + 86400000 - 1;
-    const search =
-      !searchTerm.value || tx.name.toLowerCase().includes(searchTerm.value.toLowerCase());
-    const type = typeFilter.value === 'all' || tx.type === typeFilter.value;
-    return dateFrom && dateTo && search && type;
+    const inRange = isWithinDateRange(tx.date, dateRange.value.from, dateRange.value.to);
+    const matchesSearch = !term || tx.name.toLowerCase().includes(term);
+    const matchesType = typeFilter.value === 'all' || tx.type === typeFilter.value;
+    return inRange && matchesSearch && matchesType;
   });
 });
 
-// --- MARCADORES ---
-const totalSales = computed(() => {
-  return filteredTransactions.value
-    .filter((t) => t.type === 'sale' && !t.isCustom)
-    .reduce((sum, t) => sum + t.total, 0);
-});
-
-const totalExpenses = computed(() => {
-  return filteredTransactions.value
-    .filter((t) => t.type === 'expense')
-    .reduce((sum, t) => sum + Math.abs(t.total), 0);
-});
-
-const totalGrossProfit = computed(() => {
-  return filteredTransactions.value
-    .filter((t) => t.type === 'sale' && !t.isCustom)
-    .reduce((sum, t) => sum + (t.profit || 0), 0);
-});
-
-const totalSaleItems = computed(() => {
-  return filteredTransactions.value.filter((t) => t.type === 'sale' && !t.isCustom).length;
-});
-
-const totalCustomItems = computed(() => {
-  return filteredTransactions.value.filter((t) => t.type === 'sale' && t.isCustom).length;
-});
-
-const totalExpenseItems = computed(() => {
-  return filteredTransactions.value.filter((tx) => tx.type === 'expense').length;
-});
-
-const netTotal = computed(() => {
-  return totalGrossProfit.value - totalExpenses.value;
-});
-
-const totalCustomProfit = computed(() => {
-  return filteredTransactions.value
-    .filter((t) => t.type === 'sale' && t.isCustom)
-    .reduce((sum, t) => sum + (t.profit || 0), 0);
-});
+const summary = computed(() => summarizeTransactions(filteredTransactions.value));
 
 const massDeleteMessage = computed(() => {
   const count = filteredTransactions.value.length;
@@ -423,7 +359,6 @@ function clearFilters() {
 
 function handleSearchClear() {
   searchTerm.value = '';
-  // Mantener el foco en el input para que el teclado no se cierre en móvil
   if (searchInputRef.value) {
     setTimeout(() => {
       searchInputRef.value?.$el.querySelector('input')?.focus();
@@ -462,7 +397,9 @@ function openMassDeleteDialog() {
 }
 
 async function confirmMassDelete() {
-  const idsToDelete = filteredTransactions.value.map((tx) => tx.id!);
+  const idsToDelete = filteredTransactions.value
+    .map((tx) => tx.id)
+    .filter((id): id is number => typeof id === 'number');
   try {
     await db.transactions.bulkDelete(idsToDelete);
     await loadTransactionsFromDB();
@@ -496,7 +433,7 @@ async function confirmExport() {
     comentario: tx.comment || '',
     personalizado: tx.isCustom ? 'Si' : 'No',
   }));
-  void (await exportUtil({ data: dataToExport, fileName: 'HistorialTransacciones' }));
+  await exportUtil({ data: dataToExport, fileName: 'HistorialTransacciones' });
   isConfirmExportVisible.value = false;
 }
 
@@ -505,97 +442,22 @@ function triggerFileInput() {
   fileInput.value?.click();
 }
 
-interface RawExcelTransaction {
-  fecha: string; // DD/MM/YYYY
-  tipo: string; // 'Venta' | 'Gasto'
-  nombre: string;
-  cantidad: number;
-  costo_unitario: number;
-  precio_venta_unitario?: number;
-  ganancia?: number;
-  total: number;
-  comentario?: string;
-  personalizado?: boolean;
-}
-
-function parseDate(dateStr: string): number {
-  if (!dateStr) return Date.now();
-  const [day, month, year] = dateStr.split('/').map(Number);
-  if (!day || !month || !year) return Date.now();
-  return new Date(year, month - 1, day).getTime();
-}
-
-function handleHistoryFileUpload(event: Event) {
+async function handleHistoryFileUpload(event: Event) {
   const target = event.target as HTMLInputElement;
   const file = target.files?.[0];
   if (!file) return;
   isLoading.value = true;
-  const reader = new FileReader();
-  reader.onload = async (e: ProgressEvent<FileReader>) => {
-    try {
-      const data = new Uint8Array(e.target?.result as ArrayBuffer);
-      const workbook = read(data, { type: 'array' });
-      const sheetName = workbook.SheetNames[0];
-      if (!sheetName) throw new Error('El archivo Excel no contiene hojas.');
-      const worksheet = workbook.Sheets[sheetName];
-      if (!worksheet) throw new Error(`La hoja '${sheetName}' no se encontró.`);
-
-      const jsonRaw: RawExcelTransaction[] = utils.sheet_to_json<RawExcelTransaction>(worksheet, {
-        header: [
-          'fecha',
-          'tipo',
-          'nombre',
-          'cantidad',
-          'costo_unitario',
-          'precio_venta_unitario',
-          'ganancia',
-          'total',
-          'comentario',
-          'personalizado',
-        ],
-        range: 1,
-      });
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const transactionsToSave: Transaction[] = jsonRaw.map((raw: any) => {
-        const type = raw.tipo === 'Venta' ? 'sale' : 'expense';
-        return {
-          date: parseDate(raw.fecha),
-          type: type,
-          name: raw.nombre,
-          quantity: raw.cantidad,
-          unitCost: raw.costo_unitario,
-          unitPrice: raw.precio_venta_unitario,
-          profit: raw.ganancia,
-          total: raw.total,
-          comment: raw.comentario,
-          isCustom: (raw.personalizado || '').toLowerCase() === 'si',
-        };
-      });
-
-      await db.transactions.bulkAdd(transactionsToSave);
-      await loadTransactionsFromDB();
-      showSuccessNotification(`Éxito: ${transactionsToSave.length} transacciones importadas.`);
-    } catch (error) {
-      showErrorNotification(`Error: ${error instanceof Error ? error.message : 'Desconocido'}`);
-    } finally {
-      isLoading.value = false;
-      if (target) target.value = '';
-    }
-  };
-  reader.readAsArrayBuffer(file);
-}
-
-// --- FORMATEADORES ---
-function formatDate(timestamp: number): string {
-  return qDate.formatDate(timestamp, 'DD/MM/YYYY');
-}
-
-function formatCurrency(value: number): string {
-  return new Intl.NumberFormat('es-VE', {
-    style: 'decimal',
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  }).format(value);
+  try {
+    const transactionsToSave = await parseTransactionsFromExcel(file);
+    await db.transactions.bulkAdd(transactionsToSave);
+    await loadTransactionsFromDB();
+    showSuccessNotification(`Éxito: ${transactionsToSave.length} transacciones importadas.`);
+  } catch (error) {
+    showErrorNotification(`Error: ${error instanceof Error ? error.message : 'Desconocido'}`);
+  } finally {
+    isLoading.value = false;
+    if (target) target.value = '';
+  }
 }
 
 // --- COLUMNAS DE LA TABLA ---
@@ -604,7 +466,7 @@ const columns: QTableProps['columns'] = [
     name: 'date',
     label: 'Fecha',
     field: 'date',
-    format: formatDate,
+    format: (val: number) => formatDate(val),
     sortable: true,
     align: 'left',
   },
@@ -631,3 +493,9 @@ const columns: QTableProps['columns'] = [
   { name: 'actions', label: 'Acciones', field: 'actions', align: 'center' },
 ];
 </script>
+
+<style>
+.hidden {
+  display: none;
+}
+</style>

@@ -1,0 +1,106 @@
+name: Build and Release Android APK
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Versión a publicar (ej. 1.1.0, sin la v)'
+        required: false
+        default: '1.1.0'
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Install root and Capacitor dependencies
+        run: |
+          npm ci
+          npm --prefix src-capacitor ci
+
+      - name: Run unit tests
+        run: npm test
+
+      - name: Resolve release version
+        id: meta
+        run: |
+          if [[ "${{ github.ref_type }}" == "tag" ]]; then
+            VERSION="${GITHUB_REF_NAME#v}"
+            TAG_NAME="${GITHUB_REF_NAME}"
+          else
+            VERSION="${{ inputs.version }}"
+            TAG_NAME="v${VERSION}"
+          fi
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "tag_name=${TAG_NAME}" >> "$GITHUB_OUTPUT"
+          echo "version_code=${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
+
+      - name: Build Quasar Capacitor Android assets
+        env:
+          VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL || 'https://calculadora-ganancias-api.ricardosequeira4.workers.dev' }}
+        run: npx quasar build -m capacitor -T android --skip-pkg
+
+      - name: Build Android APK
+        id: apk
+        env:
+          APP_VERSION_NAME: ${{ steps.meta.outputs.version }}
+          APP_VERSION_CODE: ${{ steps.meta.outputs.version_code }}
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          mkdir -p dist-apk
+          cd src-capacitor/android
+          chmod +x gradlew
+
+          if [[ -n "$ANDROID_KEYSTORE_BASE64" ]]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release.keystore"
+            export ANDROID_KEYSTORE_PATH="$RUNNER_TEMP/release.keystore"
+            ./gradlew assembleRelease --no-daemon
+            cp app/build/outputs/apk/release/app-release.apk ../../dist-apk/CalculadoraGanancias.apk
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+          else
+            ./gradlew assembleDebug --no-daemon
+            cp app/build/outputs/apk/debug/app-debug.apk ../../dist-apk/CalculadoraGanancias.apk
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+          cd ../..
+          cp dist-apk/CalculadoraGanancias.apk "dist-apk/CalculadoraGanancias-v${{ steps.meta.outputs.version }}.apk"
+          sha256sum dist-apk/CalculadoraGanancias.apk > dist-apk/checksum-sha256.txt
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag_name }}
+          name: "Calculadora de Ganancias ${{ steps.meta.outputs.tag_name }}"
+          generate_release_notes: true
+          body: |
+            Descarga directa para Android (`CalculadoraGanancias.apk`).
+            - Versión: `${{ steps.meta.outputs.version }}`
+            - Firmado de producción: `${{ steps.apk.outputs.signed }}`
+          files: |
+            dist-apk/CalculadoraGanancias.apk
+            dist-apk/CalculadoraGanancias-v${{ steps.meta.outputs.version }}.apk
+            dist-apk/checksum-sha256.txt

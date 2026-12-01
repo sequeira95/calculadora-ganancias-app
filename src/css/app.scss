@@ -1,48 +1,231 @@
 /* src/css/app.scss */
 
-// Estilos para el Modo Oscuro Mejorado
-// Quasar añade automáticamente la clase 'body--dark' cuando el modo oscuro está activo.
-// Sobrescribimos las variables de color de Quasar aquí.
-body.body--dark {
-  // Colores de fondo
-  --q-dark-page: #121212; // Un gris oscuro profundo para el fondo de la página
-  --q-dark: #1e1e1e; // Un gris ligeramente más claro para superficies como tablas y tarjetas
-
-  // Colores principales ajustados para el modo oscuro
-  --q-primary: #7986cb; // Un índigo más suave
-  --q-secondary: #9575cd; // Un púrpura más suave
-  --q-accent: #4fc3f7; // El mismo azul claro, que resalta bien
-
-  // Colores de feedback
-  --q-positive: #81c784; // Verde más suave
-  --q-negative: #e57373; // Rojo más suave
-  --q-info: #64b5f6; // Azul info más suave
-  --q-warning: #ffd54f; // Amarillo más suave
+:root {
+  --app-bg: #f5f7fb;
+  --app-surface: #ffffff;
+  --app-surface-subtle: #f8fafc;
+  --app-border: rgba(15, 23, 42, 0.08);
+  --app-text: #0f172a;
+  --app-text-muted: #64748b;
+  --app-shadow: 0 1px 3px rgba(15, 23, 42, 0.05), 0 1px 2px rgba(15, 23, 42, 0.03);
 }
 
-// Estilos para el tema Rosa Pastel
-// Este código se activa cuando el body tiene la clase 'theme-pastel'
+body {
+  background-color: var(--app-bg);
+  color: var(--app-text);
+  font-family: 'Inter', 'Plus Jakarta Sans', 'Roboto', -apple-system, BlinkMacSystemFont, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+// Modo Oscuro Moderno (Slate)
+body.body--dark {
+  --app-bg: #0f172a;
+  --app-surface: #1e293b;
+  --app-surface-subtle: #162032;
+  --app-border: rgba(255, 255, 255, 0.09);
+  --app-text: #f1f5f9;
+  --app-text-muted: #94a3b8;
+  --app-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+
+  --q-dark-page: #0f172a;
+  --q-dark: #1e293b;
+  --q-primary: #60a5fa;
+  --q-secondary: #2dd4bf;
+  --q-accent: #a78bfa;
+  --q-positive: #4ade80;
+  --q-negative: #f87171;
+  --q-info: #38bdf8;
+  --q-warning: #fbbf24;
+
+  background-color: var(--app-bg);
+  color: var(--app-text);
+}
+
+// Tema Rosa Pastel Moderno (Alto contraste y legibilidad)
 body.theme-pastel {
-  // Colores principales de Quasar
-  --q-primary: #f48fb1; // Rosa claro para botones y cabeceras
-  --q-secondary: #ce93d8; // Púrpura pastel
-  --q-accent: #81d4fa; // Azul claro
+  --app-bg: #fdf5f8;
+  --app-surface: #ffffff;
+  --app-surface-subtle: #fdf2f6;
+  --app-border: rgba(190, 24, 93, 0.12);
+  --app-text: #1f2937;
+  --app-text-muted: #6b7280;
 
-  // Colores de feedback
-  --q-positive: #a5d6a7; // Verde pastel
-  --q-negative: #ef9a9a; // Rojo pastel
-  --q-info: #90caf9; // Azul info pastel
-  --q-warning: #ffe082; // Amarillo pastel
+  --q-primary: #db2777;
+  --q-secondary: #9333ea;
+  --q-accent: #0284c7;
+  --q-positive: #16a34a;
+  --q-negative: #e11d48;
+  --q-info: #0284c7;
+  --q-warning: #d97706;
+  --q-dark: #374151;
+  --q-dark-page: #fdf5f8;
 
-  // Colores de fondo y texto
-  --q-dark: #37474f;
-  --q-dark-page: #ffffff; // Fondo de página siempre blanco para este tema
+  background-color: var(--app-bg);
+}
 
-  // Sobrescribir colores de texto para mejor legibilidad
-  .text-primary {
-    color: #ad1457 !important; // Un rosa más oscuro para el texto
+// Tipografía tabular para cifras financieras
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+// Modernización global de componentes Quasar (estilo SaaS actual)
+.q-page {
+  background-color: transparent;
+}
+
+.q-card {
+  border-radius: 14px;
+  border-color: var(--app-border);
+  box-shadow: var(--app-shadow);
+}
+
+.q-card--flat.q-card--bordered {
+  box-shadow: var(--app-shadow);
+}
+
+.q-table__card {
+  border-radius: 14px;
+  border: 1px solid var(--app-border);
+  box-shadow: var(--app-shadow);
+}
+
+.q-btn {
+  text-transform: none;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  border-radius: 10px;
+}
+
+.q-btn:not(.q-btn--flat):not(.q-btn--outline) {
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+}
+
+.q-field--outlined .q-field__control,
+.q-field--filled .q-field__control {
+  border-radius: 10px;
+}
+
+// Soft Badges / KPI Pills (alto contraste en Claro, Oscuro y Pastel)
+.kpi-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  line-height: 1.2;
+  font-weight: 500;
+  border: 1px solid transparent;
+}
+
+.kpi-pill--positive {
+  background-color: rgba(22, 163, 74, 0.12);
+  color: #15803d;
+  border-color: rgba(22, 163, 74, 0.22);
+}
+
+.kpi-pill--primary {
+  background-color: rgba(37, 99, 235, 0.11);
+  color: #1d4ed8;
+  border-color: rgba(37, 99, 235, 0.22);
+}
+
+.kpi-pill--accent {
+  background-color: rgba(124, 58, 237, 0.11);
+  color: #6d28d9;
+  border-color: rgba(124, 58, 237, 0.22);
+}
+
+.kpi-pill--negative {
+  background-color: rgba(220, 38, 38, 0.11);
+  color: #b91c1c;
+  border-color: rgba(220, 38, 38, 0.22);
+}
+
+.kpi-pill--info {
+  background-color: rgba(2, 132, 199, 0.11);
+  color: #0369a1;
+  border-color: rgba(2, 132, 199, 0.22);
+}
+
+.kpi-pill--warning {
+  background-color: rgba(217, 119, 6, 0.14);
+  color: #b45309;
+  border-color: rgba(217, 119, 6, 0.26);
+}
+
+.kpi-pill--neutral {
+  background-color: rgba(100, 116, 139, 0.12);
+  color: #334155;
+  border-color: rgba(100, 116, 139, 0.22);
+}
+
+body.theme-pastel .kpi-pill--primary {
+  background-color: rgba(219, 39, 119, 0.12);
+  color: #9d174d;
+  border-color: rgba(219, 39, 119, 0.24);
+}
+
+body.body--dark {
+  .kpi-pill--positive {
+    background-color: rgba(74, 222, 128, 0.15);
+    color: #86efac;
   }
-  .text-positive {
-    color: #2e7d32 !important; // Un verde más oscuro para el texto
+  .kpi-pill--primary {
+    background-color: rgba(96, 165, 250, 0.16);
+    color: #93c5fd;
   }
+  .kpi-pill--accent {
+    background-color: rgba(167, 139, 250, 0.16);
+    color: #c4b5fd;
+  }
+  .kpi-pill--negative {
+    background-color: rgba(248, 113, 113, 0.16);
+    color: #fca5a5;
+  }
+  .kpi-pill--info {
+    background-color: rgba(56, 189, 248, 0.16);
+    color: #7dd3fc;
+  }
+  .kpi-pill--warning {
+    background-color: rgba(251, 191, 36, 0.16);
+    color: #fde68a;
+  }
+  .kpi-pill--neutral {
+    background-color: rgba(148, 163, 184, 0.16);
+    color: #e2e8f0;
+  }
+}
+
+// Icono en contenedor suave para tarjetas KPI y accesos rápidos
+.soft-icon-box {
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.nav-item-modern {
+  border-radius: 10px;
+  margin: 2px 10px;
+  font-weight: 500;
+}
+
+.nav-item-modern.q-router-link--active {
+  background-color: rgba(37, 99, 235, 0.12);
+  color: var(--q-primary);
+  font-weight: 600;
+}
+
+body.theme-pastel .nav-item-modern.q-router-link--active {
+  background-color: rgba(219, 39, 119, 0.12);
+  color: #be185d;
+}
+
+body.body--dark .nav-item-modern.q-router-link--active {
+  background-color: rgba(96, 165, 250, 0.16);
+  color: #93c5fd;
 }

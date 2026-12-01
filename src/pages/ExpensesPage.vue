@@ -29,6 +29,15 @@
             />
             <q-btn
               :class="{ 'full-width': $q.screen.lt.sm }"
+              label="Gasto Rápido"
+              color="negative"
+              icon="flash_on"
+              @click="openQuickExpenseDialog"
+            >
+              <q-tooltip>Registrar un gasto puntual directo al historial</q-tooltip>
+            </q-btn>
+            <q-btn
+              :class="{ 'full-width': $q.screen.lt.sm }"
               label="Añadir Gasto"
               color="secondary"
               icon="add"
@@ -48,6 +57,10 @@
                 >
                   <q-item-section avatar><q-icon name="download" /></q-item-section>
                   <q-item-section>Exportar Excel</q-item-section>
+                </q-item>
+                <q-item clickable v-close-popup @click="downloadExpenseTemplateExcel">
+                  <q-item-section avatar><q-icon name="description" /></q-item-section>
+                  <q-item-section>Descargar Plantilla Excel</q-item-section>
                 </q-item>
                 <q-item
                   clickable
@@ -84,7 +97,8 @@
       </q-card-section>
       <q-card-section class="q-pt-none">
         <div class="text-caption text-grey-7">
-          Al cargar Excel, asegúrate de que tenga 2 columnas: <strong>nombre, valor</strong>.
+          Al cargar Excel, asegúrate de que tenga 2 columnas: <strong>nombre, valor</strong> (con o
+          sin fila de encabezados).
         </div>
       </q-card-section>
     </q-card>
@@ -104,12 +118,13 @@
       bordered
     >
       <template v-slot:top>
-        <div class="col-12 row justify-between items-center">
-          <div class="text-h6" ref="pageTitleRef">Lista de Gastos</div>
-          <q-chip size="lg" icon="receipt_long" color="negative" text-color="white">
-            <span class="text-weight-light q-mr-xs">Gasto Total:</span>
-            <span class="text-weight-bold">{{ formatCurrency(totalExpenses) }}</span>
-          </q-chip>
+        <div class="col-12 row justify-between items-center q-gutter-y-sm">
+          <div class="text-h6 text-weight-bold" ref="pageTitleRef">Lista de Gastos</div>
+          <span class="kpi-pill kpi-pill--negative tabular-nums" style="font-size: 0.9rem; padding: 7px 14px">
+            <q-icon name="receipt_long" size="18px" />
+            <span>Gasto Total:</span>
+            <strong>{{ formatCurrency(totalExpenses) }}</strong>
+          </span>
         </div>
       </template>
 
@@ -117,7 +132,12 @@
         <div class="q-pa-xs col-xs-12 col-sm-6 col-md-4">
           <q-card bordered flat :dark="$q.dark.isActive">
             <q-card-section class="row items-center justify-between">
-              <div class="text-h6 text-grey-8">{{ props.row.nombre }}</div>
+              <div
+                class="text-h6"
+                :class="$q.dark.isActive ? 'text-grey-2' : 'text-grey-9'"
+              >
+                {{ props.row.nombre }}
+              </div>
               <div>
                 <q-btn
                   dense
@@ -354,53 +374,74 @@
         </q-card-actions>
       </q-card>
     </q-dialog>
+
+    <!-- Diálogo de Gasto Rápido Puntual -->
+    <q-dialog v-model="isQuickExpenseVisible">
+      <q-card style="width: 400px; max-width: 92vw">
+        <q-card-section class="bg-negative text-white">
+          <div class="text-h6">Registrar Gasto Rápido</div>
+          <div class="text-caption">
+            Se guarda directo en el historial de transacciones sin necesidad de crear plantilla.
+          </div>
+        </q-card-section>
+        <q-form @submit.prevent="submitQuickExpense">
+          <q-card-section class="q-gutter-sm">
+            <q-input
+              v-model="quickExpense.nombre"
+              label="Concepto / Nombre del Gasto"
+              outlined
+              dense
+              autofocus
+              :rules="[(val) => !!val || 'El concepto es requerido']"
+            />
+            <NumericInput
+              v-model="quickExpense.valor"
+              label="Monto del Gasto"
+              format="currency"
+            />
+            <DatePicker v-model="quickExpense.date" label="Fecha del Gasto" dense />
+            <q-input
+              v-model="quickExpense.comment"
+              label="Comentario / Nota (Opcional)"
+              outlined
+              dense
+            />
+            <q-checkbox
+              v-model="quickExpense.saveToCatalog"
+              label="Guardar también en mi catálogo de gastos frecuentes"
+              dense
+            />
+          </q-card-section>
+          <q-card-actions align="right" class="q-pa-md">
+            <q-btn flat label="Cancelar" color="grey" v-close-popup />
+            <q-btn type="submit" color="negative" label="Registrar Gasto" />
+          </q-card-actions>
+        </q-form>
+      </q-card>
+    </q-dialog>
   </q-page>
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, computed, watch } from 'vue';
-import { read, utils } from 'xlsx';
+import { ref, onMounted, onUnmounted, computed, watch } from 'vue';
 import { useQuasar, type QTableProps, type QInput } from 'quasar';
 import ExpenseForm from 'src/components/ExpenseForm.vue';
 import DatePicker from 'src/components/DatePicker.vue';
+import NumericInput from 'src/components/NumericInput.vue';
 import { showSuccessNotification, showErrorNotification } from 'src/utils/notifications';
 import { db } from 'src/utils/db';
-import type { Expense, Transaction } from 'src/types/models';
+import type { Expense } from 'src/types/models';
 import { exportToExcel as exportUtil } from 'src/utils/excelExporter';
+import { parseExpensesFromExcel } from 'src/utils/excelImporter';
+import { downloadExpenseTemplateExcel } from 'src/utils/backupService';
+import { recordExpenses, recordQuickExpense } from 'src/utils/salesService';
+import { createKeyedDebouncer } from 'src/utils/calculations';
+import { formatCurrency } from 'src/utils/formatters';
 
 const $q = useQuasar();
 
-// --- TIPOS Y UTILIDADES ---
-interface RawExcelExpense {
-  nombre: string;
-  valor: number;
-}
-
 interface ExpenseWithUI extends Expense {
   showComment?: boolean;
-}
-
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-type AnyFunction = (...args: any[]) => any;
-
-interface DebouncedFunction<T extends AnyFunction> {
-  (...args: Parameters<T>): void;
-  flush: () => void;
-}
-
-function debounce<T extends AnyFunction>(func: T, delay: number): DebouncedFunction<T> {
-  let timeout: ReturnType<typeof setTimeout>;
-
-  const debounced = function (...args: Parameters<T>) {
-    clearTimeout(timeout);
-    timeout = setTimeout(() => func(...args), delay);
-  } as DebouncedFunction<T>;
-
-  debounced.flush = function () {
-    clearTimeout(timeout);
-  };
-
-  return debounced;
 }
 
 // --- ESTADO ---
@@ -424,6 +465,38 @@ const isConfirmResetDialogVisible = ref(false);
 const expenseToDeleteId = ref<number | null>(null);
 const expenseDate = ref<number>(Date.now());
 const isConfirmSaveDialogVisible = ref(false);
+const isQuickExpenseVisible = ref(false);
+const quickExpense = ref({
+  nombre: '',
+  valor: 0,
+  date: Date.now(),
+  comment: '',
+  saveToCatalog: false,
+});
+
+function openQuickExpenseDialog() {
+  quickExpense.value = {
+    nombre: '',
+    valor: 0,
+    date: Date.now(),
+    comment: '',
+    saveToCatalog: false,
+  };
+  isQuickExpenseVisible.value = true;
+}
+
+async function submitQuickExpense() {
+  try {
+    await recordQuickExpense(quickExpense.value);
+    showSuccessNotification('Gasto rápido registrado en el historial.');
+    isQuickExpenseVisible.value = false;
+    if (quickExpense.value.saveToCatalog) {
+      await loadExpensesFromDB();
+    }
+  } catch (err) {
+    showErrorNotification(err instanceof Error ? err.message : 'Error al registrar gasto.');
+  }
+}
 const fabOpen = ref(false);
 const fabPos = ref<[number, number]>([18, 18]);
 const searchInputRef = ref<QInput | null>(null);
@@ -444,7 +517,9 @@ async function loadExpensesFromDB() {
     isLoading.value = false;
   }
 }
-onMounted(loadExpensesFromDB);
+onMounted(() => {
+  void loadExpensesFromDB();
+});
 
 watch(
   () => pagination.value.page,
@@ -455,21 +530,33 @@ watch(
   },
 );
 
-const updateQuantityInDB = debounce(async (expenseId: number, numericValue: number) => {
-  try {
-    await db.expenses.update(expenseId, { cantidad: numericValue });
-  } catch {
-    showErrorNotification('No se pudo guardar la cantidad.');
-  }
-}, 500);
+// Debouncers aislados por expenseId
+const quantityDebouncer = createKeyedDebouncer<number, [number]>(
+  async (expenseId, numericValue) => {
+    try {
+      await db.expenses.update(expenseId, { cantidad: numericValue, updatedAt: Date.now() });
+    } catch {
+      showErrorNotification('No se pudo guardar la cantidad.');
+    }
+  },
+  350,
+);
 
-const updateCommentInDB = debounce(async (expenseId: number, comment: string) => {
-  try {
-    await db.expenses.update(expenseId, { comment });
-  } catch {
-    showErrorNotification('No se pudo guardar el comentario.');
-  }
-}, 500);
+const commentDebouncer = createKeyedDebouncer<number, [string]>(
+  async (expenseId, comment) => {
+    try {
+      await db.expenses.update(expenseId, { comment, updatedAt: Date.now() });
+    } catch {
+      showErrorNotification('No se pudo guardar el comentario.');
+    }
+  },
+  350,
+);
+
+onUnmounted(() => {
+  quantityDebouncer.cancelAll();
+  commentDebouncer.cancelAll();
+});
 
 function updateQuantity(expenseId: number | undefined, value: string | number | null) {
   if (typeof expenseId === 'undefined') return;
@@ -478,7 +565,7 @@ function updateQuantity(expenseId: number | undefined, value: string | number | 
   const expense = expenses.value.find((e) => e.id === expenseId);
   if (expense) {
     expense.cantidad = numericValue;
-    updateQuantityInDB(expenseId, numericValue);
+    quantityDebouncer.schedule(expenseId, numericValue);
   }
 }
 
@@ -488,7 +575,7 @@ function updateComment(expenseId: number | undefined, value: string | number | n
   const expense = expenses.value.find((e) => e.id === expenseId);
   if (expense) {
     expense.comment = comment;
-    updateCommentInDB(expenseId, comment);
+    commentDebouncer.schedule(expenseId, comment);
   }
 }
 
@@ -510,13 +597,20 @@ function decrementQuantity(expenseId: number | undefined) {
   }
 }
 
-function resetSingleQuantity(expenseId: number | undefined) {
+async function resetSingleQuantity(expenseId: number | undefined) {
   if (typeof expenseId === 'undefined') return;
-  updateQuantity(expenseId, 0);
-  updateComment(expenseId, '');
-  updateQuantityInDB.flush();
-  updateCommentInDB.flush();
-  void db.expenses.update(expenseId, { cantidad: 0, comment: '' });
+  quantityDebouncer.cancel(expenseId);
+  commentDebouncer.cancel(expenseId);
+  const expense = expenses.value.find((e) => e.id === expenseId);
+  if (expense) {
+    expense.cantidad = 0;
+    expense.comment = '';
+  }
+  try {
+    await db.expenses.update(expenseId, { cantidad: 0, comment: '', updatedAt: Date.now() });
+  } catch {
+    showErrorNotification('Error al resetear el gasto.');
+  }
 }
 
 // --- MANEJO DE ARCHIVOS Y FORMULARIO ---
@@ -531,11 +625,12 @@ function openExpenseForm(expense: Expense | null = null) {
 
 async function handleExpenseSave(expenseData: Expense) {
   try {
+    const now = Date.now();
     if (expenseData.id) {
-      await db.expenses.update(expenseData.id, expenseData);
+      await db.expenses.update(expenseData.id, { ...expenseData, updatedAt: now });
       showSuccessNotification('Gasto actualizado con éxito.');
     } else {
-      await db.expenses.add({ ...expenseData, cantidad: 0, comment: '' });
+      await db.expenses.add({ ...expenseData, cantidad: 0, comment: '', updatedAt: now });
       showSuccessNotification('Gasto guardado con éxito.');
     }
     await loadExpensesFromDB();
@@ -545,44 +640,22 @@ async function handleExpenseSave(expenseData: Expense) {
   }
 }
 
-function handleFileUpload(event: Event) {
+async function handleFileUpload(event: Event) {
   const target = event.target as HTMLInputElement;
   const file = target.files?.[0];
   if (!file) return;
   isLoading.value = true;
-  const reader = new FileReader();
-  reader.onload = async (e: ProgressEvent<FileReader>) => {
-    try {
-      const data = new Uint8Array(e.target?.result as ArrayBuffer);
-      const workbook = read(data, { type: 'array' });
-      const sheetName = workbook.SheetNames[0];
-      if (!sheetName) throw new Error('El archivo Excel no contiene hojas.');
-      const worksheet = workbook.Sheets[sheetName];
-      if (!worksheet) throw new Error(`La hoja '${sheetName}' no se encontró.`);
-
-      const jsonRawExpenses: RawExcelExpense[] = utils.sheet_to_json<RawExcelExpense>(worksheet, {
-        header: ['nombre', 'valor'],
-        range: 1,
-      });
-
-      const expensesToSave: Omit<Expense, 'id'>[] = jsonRawExpenses.map((raw) => ({
-        nombre: raw.nombre,
-        valor: raw.valor,
-        cantidad: 0,
-        comment: '',
-      }));
-
-      await db.expenses.bulkAdd(expensesToSave as Expense[]);
-      await loadExpensesFromDB();
-      showSuccessNotification(`Éxito: ${expensesToSave.length} gastos cargados.`);
-    } catch (error) {
-      showErrorNotification(`Error: ${error instanceof Error ? error.message : 'Desconocido'}`);
-    } finally {
-      isLoading.value = false;
-      if (target) target.value = '';
-    }
-  };
-  reader.readAsArrayBuffer(file);
+  try {
+    const expensesToSave = await parseExpensesFromExcel(file);
+    await db.expenses.bulkAdd(expensesToSave as Expense[]);
+    await loadExpensesFromDB();
+    showSuccessNotification(`Éxito: ${expensesToSave.length} gastos cargados.`);
+  } catch (error) {
+    showErrorNotification(`Error: ${error instanceof Error ? error.message : 'Desconocido'}`);
+  } finally {
+    isLoading.value = false;
+    if (target) target.value = '';
+  }
 }
 
 // --- DIÁLOGOS DE CONFIRMACIÓN ---
@@ -591,6 +664,8 @@ function openClearConfirmDialog() {
 }
 async function confirmClearData() {
   try {
+    quantityDebouncer.cancelAll();
+    commentDebouncer.cancelAll();
     await db.expenses.clear();
     await loadExpensesFromDB();
     showSuccessNotification('Todos los gastos han sido borrados.');
@@ -610,6 +685,8 @@ function openDeleteExpenseDialog(id: number | undefined) {
 async function confirmDeleteExpense() {
   if (expenseToDeleteId.value === null) return;
   try {
+    quantityDebouncer.cancel(expenseToDeleteId.value);
+    commentDebouncer.cancel(expenseToDeleteId.value);
     await db.expenses.delete(expenseToDeleteId.value);
     await loadExpensesFromDB();
     showSuccessNotification('Gasto eliminado con éxito.');
@@ -626,7 +703,17 @@ function openResetQuantitiesDialog() {
 }
 async function confirmResetAllQuantities() {
   try {
-    const updatedExpenses = expenses.value.map((e) => ({ ...e, cantidad: 0, comment: '' }));
+    quantityDebouncer.cancelAll();
+    commentDebouncer.cancelAll();
+    const now = Date.now();
+    const updatedExpenses: Expense[] = expenses.value.map((e) => ({
+      ...(e.id !== undefined ? { id: e.id } : {}),
+      nombre: e.nombre,
+      valor: e.valor,
+      cantidad: 0,
+      comment: '',
+      updatedAt: now,
+    }));
     await db.expenses.bulkPut(updatedExpenses);
     await loadExpensesFromDB();
     showSuccessNotification('Todas las cantidades han sido reseteadas.');
@@ -642,6 +729,7 @@ const hasQuantities = computed(() => expenses.value.some((e) => e.cantidad && e.
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const moveFab = (ev: any) => {
+  if (ev.isFinal) return;
   fabPos.value = [fabPos.value[0] - ev.delta.x, fabPos.value[1] - ev.delta.y];
 };
 
@@ -653,29 +741,14 @@ function handleFabClick() {
 }
 
 async function confirmSaveExpense() {
-  const expensesToRecord = expenses.value.filter((e) => e.cantidad && e.cantidad > 0);
-  if (expensesToRecord.length === 0) {
-    showErrorNotification('No hay gastos para guardar.');
-    isConfirmSaveDialogVisible.value = false;
-    return;
-  }
-
-  const newTransactions: Transaction[] = expensesToRecord.map((e) => ({
-    type: 'expense',
-    date: expenseDate.value,
-    name: e.nombre,
-    quantity: e.cantidad!,
-    unitCost: e.valor,
-    total: -Math.abs(e.valor * e.cantidad!),
-    ...(e.comment ? { comment: e.comment } : {}),
-  }));
-
   try {
-    await db.transactions.bulkAdd(newTransactions);
-    await confirmResetAllQuantities();
+    quantityDebouncer.cancelAll();
+    commentDebouncer.cancelAll();
+    await recordExpenses(expenses.value, expenseDate.value);
+    await loadExpensesFromDB();
     showSuccessNotification('Gastos guardados con éxito en el historial.');
-  } catch {
-    showErrorNotification('Error al guardar los gastos.');
+  } catch (error) {
+    showErrorNotification(error instanceof Error ? error.message : 'Error al guardar los gastos.');
   } finally {
     isConfirmSaveDialogVisible.value = false;
   }
@@ -683,7 +756,6 @@ async function confirmSaveExpense() {
 
 function handleSearchClear() {
   searchTerm.value = '';
-  // Mantener el foco en el input para que el teclado no se cierre en móvil
   if (searchInputRef.value) {
     setTimeout(() => {
       searchInputRef.value?.$el.querySelector('input')?.focus();
@@ -691,24 +763,6 @@ function handleSearchClear() {
   }
 }
 
-// --- EXPORTACIÓN Y COMPUTADAS ---
-/*function exportToExcel() {
-  if (expenses.value.length === 0) {
-    showErrorNotification('No hay gastos para exportar.');
-    return;
-  }
-  const dataToExport = expenses.value.map((e) => ({
-    nombre: e.nombre,
-    valor_unitario: e.valor,
-    cantidad: e.cantidad || 0,
-    total_gasto: e.valor * (e.cantidad || 0),
-  }));
-  const worksheet = utils.json_to_sheet(dataToExport);
-  const workbook = utils.book_new();
-  utils.book_append_sheet(workbook, worksheet, 'Reporte de Gastos');
-  writeFile(workbook, 'ReporteGastos.xlsx');
-  showSuccessNotification('Reporte exportado con éxito.');
-}*/
 async function exportToExcel() {
   if (expenses.value.length === 0) {
     showErrorNotification('No hay gastos para exportar.');
@@ -720,20 +774,21 @@ async function exportToExcel() {
     cantidad: e.cantidad || 0,
     total_gasto: e.valor * (e.cantidad || 0),
   }));
-  void (await exportUtil({ data: dataToExport, fileName: 'ReporteGastos' }));
+  await exportUtil({ data: dataToExport, fileName: 'ReporteGastos' });
 }
 
 const totalExpenses = computed<number>(() => {
   return expenses.value.reduce((total, e) => total + e.valor * (e.cantidad || 0), 0);
 });
 
-function formatCurrency(value: number): string {
-  return new Intl.NumberFormat('es-VE', {
-    style: 'decimal',
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  }).format(value);
-}
+watch(
+  () => isConfirmSaveDialogVisible.value,
+  (value) => {
+    if (!value) {
+      fabOpen.value = false;
+    }
+  },
+);
 
 // --- COLUMNAS DE LA TABLA ---
 const columns: QTableProps['columns'] = [
@@ -748,7 +803,13 @@ const columns: QTableProps['columns'] = [
   },
   { name: 'cantidad', label: 'Cantidad', field: 'cantidad', align: 'center' },
   { name: 'comment', label: 'Comentario', field: 'comment', align: 'left' },
-  { name: 'total', label: 'Total', field: 'total', align: 'right', sortable: true },
+  {
+    name: 'total',
+    label: 'Total',
+    field: (row: ExpenseWithUI) => row.valor * (row.cantidad || 0),
+    align: 'right',
+    sortable: true,
+  },
   { name: 'actions', label: 'Acciones', field: 'actions', align: 'right' },
 ];
 </script>

@@ -77,7 +77,7 @@ La aplicación estará disponible en `http://localhost:9000`.
 
 ## 📁 Formato del Archivo Excel
 
-Para importar productos correctamente, tu archivo `.xlsx` debe tener las siguientes 4 columnas en este orden exacto, y los datos deben empezar desde la primera fila (sin encabezados):
+Para importar productos correctamente, tu archivo `.xlsx` debe tener las siguientes 4 columnas en este orden (con o sin fila de encabezados, la aplicación la detecta automáticamente):
 
 1.  **nombre:** El nombre del producto (Texto).
 2.  **cantidad:** La cantidad total en inventario (Número).

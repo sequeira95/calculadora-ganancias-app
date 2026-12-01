@@ -11,7 +11,7 @@ export default defineConfig((/* ctx */) => {
     // app boot file (/src/boot)
     // --> boot files are part of "main.js"
     // https://v2.quasar.dev/quasar-cli-vite/boot-files
-    boot: [],
+    boot: ['i18n'],
 
     // https://v2.quasar.dev/quasar-cli-vite/quasar-config-file#css
     css: ['app.scss'],
@@ -61,7 +61,23 @@ export default defineConfig((/* ctx */) => {
       // polyfillModulePreload: true,
       // distDir
 
-      // extendViteConf (viteConf) {},
+      extendViteConf(viteConf) {
+        // Code splitting por proveedor para minimizar descarga en actualizaciones OTA y Web
+        viteConf.build = viteConf.build || {};
+        viteConf.build.rollupOptions = viteConf.build.rollupOptions || {};
+        viteConf.build.rollupOptions.output = {
+          ...(typeof viteConf.build.rollupOptions.output === 'object' &&
+          !Array.isArray(viteConf.build.rollupOptions.output)
+            ? viteConf.build.rollupOptions.output
+            : {}),
+          manualChunks(id) {
+            if (id.includes('node_modules/xlsx')) return 'vendor-xlsx';
+            if (id.includes('node_modules/dexie')) return 'vendor-dexie';
+            if (id.includes('node_modules/quasar')) return 'vendor-quasar';
+            if (id.includes('node_modules/vue')) return 'vendor-vue';
+          },
+        };
+      },
       // viteVuePluginOptions: {},
 
       vitePlugins: [
