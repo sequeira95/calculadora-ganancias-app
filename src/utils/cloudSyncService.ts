@@ -261,31 +261,62 @@ export async function syncWithCloud(options: { forceFullPush?: boolean } = {}): 
     }
   }
 
-  const pullRes = await fetch(
-    `${baseUrl}/api/sync?businessId=${encodeURIComponent(businessId)}&since=${lastSync}`,
-    {
+  let pulled = 0;
+  let serverTime = Date.now();
+  let cursorSince = lastSync;
+  let afterType = '';
+  let afterId = '';
+  let hasMore = true;
+  let pageCount = 0;
+
+  while (hasMore && pageCount < 100) {
+    pageCount++;
+    const params = new URLSearchParams({
+      businessId,
+      since: String(cursorSince),
+      limit: '500',
+    });
+    if (afterType && afterId) {
+      params.set('afterType', afterType);
+      params.set('afterId', afterId);
+    }
+
+    const pullRes = await fetch(`${baseUrl}/api/sync?${params.toString()}`, {
       method: 'GET',
       headers: { Authorization: `Bearer ${session.token}` },
-    },
-  );
-  const pullData = (await pullRes.json()) as {
-    changes?: RemoteSyncRow[];
-    serverTime?: number;
-    error?: string;
-  };
-  if (!pullRes.ok) {
-    if ((pullRes.status === 401 || pullRes.status === 403) && isInvitedMember(session, businessId)) {
-      await clearAllLocalBusinessData(businessId);
-      clearAuthSession();
-      throw new Error(
-        'Tu acceso a esta organización fue revocado. Se limpiaron los datos locales por seguridad.',
-      );
+    });
+    const pullData = (await pullRes.json()) as {
+      changes?: RemoteSyncRow[];
+      serverTime?: number;
+      hasMore?: boolean;
+      nextCursor?: { since: number; afterType: string; afterId: string } | null;
+      error?: string;
+    };
+    if (!pullRes.ok) {
+      if ((pullRes.status === 401 || pullRes.status === 403) && isInvitedMember(session, businessId)) {
+        await clearAllLocalBusinessData(businessId);
+        clearAuthSession();
+        throw new Error(
+          'Tu acceso a esta organización fue revocado. Se limpiaron los datos locales por seguridad.',
+        );
+      }
+      throw new Error(pullData.error || 'Error descargando cambios desde la nube.');
     }
-    throw new Error(pullData.error || 'Error descargando cambios desde la nube.');
+
+    pulled += await applyRemoteChanges(pullData.changes || []);
+    if (pullData.serverTime) {
+      serverTime = pullData.serverTime;
+    }
+
+    if (pullData.hasMore && pullData.nextCursor) {
+      cursorSince = pullData.nextCursor.since;
+      afterType = pullData.nextCursor.afterType;
+      afterId = pullData.nextCursor.afterId;
+    } else {
+      hasMore = false;
+    }
   }
 
-  const pulled = await applyRemoteChanges(pullData.changes || []);
-  const serverTime = pullData.serverTime || Date.now();
   setLastSyncedAt(businessId, serverTime);
 
   if (options.forceFullPush) {

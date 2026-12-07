@@ -593,22 +593,70 @@ export default {
         if (request.method === 'GET') {
           const businessId = (url.searchParams.get('businessId') || url.searchParams.get('tenantId') || '').trim();
           const since = Number(url.searchParams.get('since') || 0);
+          const afterType = (url.searchParams.get('afterType') || '').trim();
+          const afterId = (url.searchParams.get('afterId') || '').trim();
+          const rawLimit = Number(url.searchParams.get('limit') || 500);
+          const limit = Math.min(Math.max(Number.isFinite(rawLimit) ? rawLimit : 500, 1), 500);
           const membership = businesses.find((b) => b.business_id === businessId);
 
           if (!membership) {
             return jsonResponse({ error: 'No tienes acceso a esta empresa.' }, 403);
           }
 
-          const { results } = await env.DB.prepare(
-            'SELECT entity_type, record_id, payload_json, updated_at, deleted FROM sync_records WHERE tenant_id = ? AND updated_at > ? ORDER BY updated_at ASC LIMIT 500',
-          )
-            .bind(businessId, since)
-            .all();
+          const hasCursor = afterType.length > 0 && afterId.length > 0;
+          const query = hasCursor
+            ? `SELECT entity_type, record_id, payload_json, updated_at, deleted
+               FROM sync_records
+               WHERE tenant_id = ?
+                 AND (
+                   updated_at > ?
+                   OR (updated_at = ? AND (entity_type > ? OR (entity_type = ? AND record_id > ?)))
+                 )
+               ORDER BY updated_at ASC, entity_type ASC, record_id ASC
+               LIMIT ?`
+            : `SELECT entity_type, record_id, payload_json, updated_at, deleted
+               FROM sync_records
+               WHERE tenant_id = ? AND updated_at > ?
+               ORDER BY updated_at ASC, entity_type ASC, record_id ASC
+               LIMIT ?`;
+
+          const stmt = hasCursor
+            ? env.DB.prepare(query).bind(
+                businessId,
+                since,
+                since,
+                afterType,
+                afterType,
+                afterId,
+                limit + 1,
+              )
+            : env.DB.prepare(query).bind(businessId, since, limit + 1);
+
+          const { results } = await stmt.all<{
+            entity_type: string;
+            record_id: string;
+            payload_json: string;
+            updated_at: number;
+            deleted: number;
+          }>();
+
+          const hasMore = results.length > limit;
+          const page = hasMore ? results.slice(0, limit) : results;
+          const lastItem = page[page.length - 1];
 
           return jsonResponse({
             serverTime: Date.now(),
             role: membership.role,
-            changes: results,
+            changes: page,
+            hasMore,
+            nextCursor:
+              hasMore && lastItem
+                ? {
+                    since: lastItem.updated_at,
+                    afterType: lastItem.entity_type,
+                    afterId: lastItem.record_id,
+                  }
+                : null,
           });
         }
 

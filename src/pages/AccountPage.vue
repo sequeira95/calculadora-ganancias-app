@@ -259,7 +259,7 @@
             </div>
           </q-card-section>
 
-          <q-card-actions class="q-pa-md">
+          <q-card-actions vertical class="q-pa-md q-gutter-y-xs">
             <q-btn
               color="positive"
               icon="sync"
@@ -268,6 +268,17 @@
               :loading="isSyncing"
               :disable="!canModifyData && lastSyncTimestamp > 0"
               @click="handleSyncNow"
+            />
+            <q-btn
+              flat
+              dense
+              no-caps
+              color="primary"
+              icon="cloud_download"
+              label="Re-descargar todo desde la nube"
+              class="full-width"
+              :loading="isSyncing"
+              @click="handleForceFullPull"
             />
           </q-card-actions>
         </q-card>
@@ -584,6 +595,10 @@ async function handleDiscardLocalAndPull() {
   } finally {
     isSyncing.value = false;
   }
+}
+
+async function handleForceFullPull() {
+  await handleDiscardLocalAndPull();
 }
 
 async function handleKeepLocalAndMerge() {

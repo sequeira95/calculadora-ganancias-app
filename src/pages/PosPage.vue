@@ -1,8 +1,34 @@
 <template>
   <q-page class="q-pa-md">
+    <!-- Pestañas rápidas en Móvil para alternar entre Catálogo y Carrito sin scroll infinito -->
+    <div class="lt-md q-mb-sm">
+      <q-btn-toggle
+        v-model="mobileTab"
+        spread
+        no-caps
+        unelevated
+        rounded
+        toggle-color="primary"
+        :color="$q.dark.isActive ? 'grey-9' : 'grey-2'"
+        :text-color="$q.dark.isActive ? 'grey-3' : 'grey-8'"
+        :options="[
+          { label: 'Productos', value: 'catalog', icon: 'inventory_2' },
+          {
+            label: `Venta Actual (${totalItemsInCart})`,
+            value: 'cart',
+            icon: 'shopping_cart',
+          },
+        ]"
+      />
+    </div>
+
     <div class="row q-col-gutter-md">
       <!-- Catálogo de Productos para Venta Rápida -->
-      <div class="col-12 col-md-7 col-lg-8">
+      <div
+        v-show="$q.screen.gt.sm || mobileTab === 'catalog'"
+        class="col-12 col-md-7 col-lg-8"
+        :style="$q.screen.lt.md && cartItems.length > 0 ? 'padding-bottom: 74px' : ''"
+      >
         <q-card flat bordered class="q-mb-md">
           <q-card-section class="q-pb-sm">
             <div class="row q-col-gutter-sm items-center">
@@ -155,7 +181,21 @@
       </div>
 
       <!-- Carrito de Venta Actual -->
-      <div class="col-12 col-md-5 col-lg-4">
+      <div
+        v-show="$q.screen.gt.sm || mobileTab === 'cart'"
+        class="col-12 col-md-5 col-lg-4"
+      >
+        <q-btn
+          v-if="$q.screen.lt.md"
+          flat
+          dense
+          no-caps
+          color="primary"
+          icon="arrow_back"
+          label="Seguir agregando productos"
+          class="q-mb-xs"
+          @click="mobileTab = 'catalog'"
+        />
         <q-card flat bordered>
           <q-card-section class="row items-center justify-between bg-primary text-white">
             <div class="row items-center">
@@ -563,6 +603,35 @@
     </q-dialog>
 
     <ReceiptDialog v-model="isReceiptDialogVisible" :sale="lastSavedSale" />
+
+    <!-- Barra flotante de resumen del carrito en Móvil (evita bajar por toda la lista) -->
+    <div
+      v-if="$q.screen.lt.md && mobileTab === 'catalog' && cartItems.length > 0"
+      class="pos-mobile-cart-bar shadow-6 row items-center justify-between q-px-md q-py-sm"
+      :class="$q.dark.isActive ? 'bg-grey-10 text-white' : 'bg-primary text-white'"
+    >
+      <div class="row items-center no-wrap q-gutter-x-sm">
+        <q-icon name="shopping_cart" size="22px" />
+        <div>
+          <div class="text-caption" style="line-height: 1.1; opacity: 0.9">
+            {{ totalItemsInCart }} {{ totalItemsInCart === 1 ? 'ítem' : 'ítems' }}
+          </div>
+          <div class="text-subtitle1 text-weight-bold tabular-nums" style="line-height: 1.2">
+            {{ formatCurrency(cartTotalAmount) }}
+          </div>
+        </div>
+      </div>
+      <q-btn
+        unelevated
+        rounded
+        no-caps
+        color="white"
+        text-color="primary"
+        icon-right="arrow_forward"
+        label="Ver Venta / Cobrar"
+        @click="openMobileCart"
+      />
+    </div>
   </q-page>
 </template>
 
@@ -605,6 +674,14 @@ const savedCustomers = ref<Customer[]>([]);
 const searchTerm = ref('');
 const selectedCategory = ref('all');
 const cartItems = ref<PosCartItem[]>([]);
+const mobileTab = ref<'catalog' | 'cart'>('catalog');
+
+function openMobileCart() {
+  mobileTab.value = 'cart';
+  if (typeof window !== 'undefined') {
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+}
 
 const saleDate = ref<number>(Date.now());
 const customerName = ref('');
@@ -870,6 +947,7 @@ async function handleCheckout() {
 
     showSuccessNotification('Venta registrada con éxito.');
     clearCart();
+    mobileTab.value = 'catalog';
     customerName.value = '';
     customerPhone.value = '';
     saveCustomerToDirectory.value = false;
@@ -904,5 +982,13 @@ async function handleCheckout() {
 .pos-product-card:hover {
   transform: translateY(-2px);
   box-shadow: 0 6px 14px rgba(15, 23, 42, 0.08);
+}
+.pos-mobile-cart-bar {
+  position: fixed;
+  left: 12px;
+  right: 12px;
+  bottom: 62px;
+  z-index: 1500;
+  border-radius: 14px;
 }
 </style>
